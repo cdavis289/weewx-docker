@@ -3,6 +3,7 @@
 
 # Standard Python Libraries
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -28,6 +29,33 @@ def release(tag, draft=False, prerelease=False):
 
 class UpdaterTests(unittest.TestCase):
     """Test production release selection and safeguards."""
+
+    def test_api_authentication(self):
+        """Limit optional credentials to GitHub API requests."""
+        for env, url, expected in (
+            (
+                {"GITHUB_TOKEN": "test-token"},
+                "https://api.github.com/repos/test",
+                "Bearer test-token",
+            ),
+            (
+                {"GH_TOKEN": "test-token"},
+                "https://api.github.com/repos/test",
+                "Bearer test-token",
+            ),
+            ({}, "https://api.github.com/repos/test", None),
+            ({"GITHUB_TOKEN": "test-token"}, "https://example.org/test", None),
+        ):
+            with (
+                self.subTest(env=env, url=url),
+                patch.dict(os.environ, env, clear=True),
+                patch("urllib.request.urlopen") as opener,
+                patch("json.load", return_value={}),
+            ):
+                self.assertEqual(updater["fetch_json"](url), {})
+                request = opener.call_args.args[0]
+                self.assertEqual(request.get_header("Authorization"), expected)
+                self.assertNotIn("Authorization", request.headers)
 
     def test_valid_tags(self):
         """Accept supported production release tags."""
