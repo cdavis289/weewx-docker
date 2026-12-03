@@ -18,8 +18,7 @@ for directory in \
   /data/bin/user \
   /data/archive \
   /data/receiver-diagnostics \
-  /data/gust-diagnostics
-do
+  /data/gust-diagnostics; do
   if [ ! -w "$directory" ] || [ ! -x "$directory" ]; then
     echo "ERROR: $directory must be writable/searchable." >&2
     exit 1
@@ -65,7 +64,7 @@ if [ "$#" -ne 0 ]; then
 fi
 
 # Validate the testing configuration before accessing receiver hardware.
-python - <<'PY'
+python - << 'PY'
 from configobj import ConfigObj
 
 config = ConfigObj("/data/weewx.conf", file_error=True)

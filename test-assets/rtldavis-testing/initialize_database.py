@@ -1,12 +1,13 @@
 """Initialize and validate the isolated RTL-Davis testing database."""
 
+# Standard Python Libraries
 import importlib
+from pathlib import Path
 import sqlite3
 import sys
-from pathlib import Path
 
+# Third-Party Libraries
 from configobj import ConfigObj
-
 import weewx.manager
 
 sys.path.insert(0, "/data/bin")

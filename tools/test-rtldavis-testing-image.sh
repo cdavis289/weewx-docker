@@ -6,54 +6,54 @@ IMAGE="${1:?Usage: $0 IMAGE}"
 VOLUME="$(docker volume create)"
 
 cleanup() {
-    docker volume rm "$VOLUME" >/dev/null
+  docker volume rm "$VOLUME" > /dev/null
 }
 
 trap cleanup EXIT
 
 run_test() {
-    docker run --rm \
-        --network none \
-        --mount source="$VOLUME",target=/data \
-        "$IMAGE" "$@"
+  docker run --rm \
+    --network none \
+    --mount source="$VOLUME",target=/data \
+    "$IMAGE" "$@"
 }
 
 run_python() {
-    docker run --rm -i \
-        --network none \
-        --mount source="$VOLUME",target=/data \
-        --entrypoint python \
-        "$IMAGE" -
+  docker run --rm -i \
+    --network none \
+    --mount source="$VOLUME",target=/data \
+    --entrypoint python \
+    "$IMAGE" -
 }
 
 expect_failure() {
-    local expected="$1"
-    shift
+  local expected="$1"
+  shift
 
-    local output
+  local output
 
-    if output="$(run_test "$@" 2>&1)"; then
-        echo "$output"
-        echo "FAIL: Unexpected successful startup"
-        exit 1
-    fi
-
+  if output="$(run_test "$@" 2>&1)"; then
     echo "$output"
+    echo "FAIL: Unexpected successful startup"
+    exit 1
+  fi
 
-    if ! grep -Fq "$expected" <<< "$output"; then
-        echo "FAIL: Expected error not found: $expected"
-        exit 1
-    fi
+  echo "$output"
 
-    echo "PASS: $expected"
+  if ! grep -Fq "$expected" <<< "$output"; then
+    echo "FAIL: Expected error not found: $expected"
+    exit 1
+  fi
+
+  echo "PASS: $expected"
 }
 
 echo "=== IMAGE CONTENTS AND RUNTIME ==="
 
 docker run --rm \
-    --network none \
-    --entrypoint /bin/bash \
-    "$IMAGE" -ec '
+  --network none \
+  --entrypoint /bin/bash \
+  "$IMAGE" -ec '
     test "$(id -u)" -ne 0
 
     python --version
@@ -92,7 +92,7 @@ run_test --init-only
 echo
 echo "=== INSTALLED DRIVER IMPORTS ==="
 
-run_python <<'PY'
+run_python << 'PY'
 import importlib
 import sys
 from pathlib import Path
@@ -132,7 +132,7 @@ PY
 echo
 echo "=== ARCHIVE STORAGE ==="
 
-run_python <<'PY'
+run_python << 'PY'
 import sqlite3
 import sys
 import time
@@ -212,7 +212,7 @@ echo "=== DATABASE PERSISTENCE ==="
 
 run_test --init-only
 
-run_python <<'PY'
+run_python << 'PY'
 import sqlite3
 
 with sqlite3.connect(
@@ -240,12 +240,12 @@ echo
 echo "=== UNCONFIGURED SDR REJECTION ==="
 
 expect_failure \
-    "Configure the dedicated testing SDR serial."
+  "Configure the dedicated testing SDR serial."
 
 echo
 echo "=== EXTERNAL SERVICE REJECTION ==="
 
-run_python <<'PY'
+run_python << 'PY'
 from configobj import ConfigObj
 
 config = ConfigObj("/data/weewx.conf", file_error=True)
@@ -260,12 +260,12 @@ config.write()
 PY
 
 expect_failure \
-    "Unsupported testing services in restful_services"
+  "Unsupported testing services in restful_services"
 
 echo
 echo "=== MISSING DAILY SUMMARY REJECTION ==="
 
-run_python <<'PY'
+run_python << 'PY'
 import sqlite3
 
 with sqlite3.connect(
@@ -278,13 +278,13 @@ with sqlite3.connect(
 PY
 
 expect_failure \
-    "Missing daily summary tables: archive_day_windGust10Raw" \
-    --init-only
+  "Missing daily summary tables: archive_day_windGust10Raw" \
+  --init-only
 
 echo
 echo "=== INCOMPATIBLE COLUMN TYPE REJECTION ==="
 
-run_python <<'PY'
+run_python << 'PY'
 import sqlite3
 
 with sqlite3.connect(
@@ -301,13 +301,13 @@ with sqlite3.connect(
 PY
 
 expect_failure \
-    "Incompatible archive column types: windGust10Raw: expected REAL, found TEXT" \
-    --init-only
+  "Incompatible archive column types: windGust10Raw: expected REAL, found TEXT" \
+  --init-only
 
 echo
 echo "=== MISSING ARCHIVE COLUMN REJECTION ==="
 
-run_python <<'PY'
+run_python << 'PY'
 import sqlite3
 
 with sqlite3.connect(
@@ -320,8 +320,8 @@ with sqlite3.connect(
 PY
 
 expect_failure \
-    "Missing archive columns: windGust10Raw" \
-    --init-only
+  "Missing archive columns: windGust10Raw" \
+  --init-only
 
 echo
 echo "Complete RTL-Davis testing image smoke test passed."

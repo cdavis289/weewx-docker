@@ -1,5 +1,6 @@
 """Extended WeeWX archive schema for RTL-Davis receiver testing."""
 
+# Third-Party Libraries
 from weewx.schemas.wview_extended import schema as base
 
 WIND_VALIDATION_FIELDS = (
