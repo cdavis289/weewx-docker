@@ -62,6 +62,13 @@ FROM receiver-base AS testing
 
 LABEL io.github.rtldavis.image.variant="testing"
 
+# Bundle the reusable testing configuration and archive schema.
+COPY test-assets/rtldavis-testing/weewx.conf.example \
+     test-assets/rtldavis-testing/rtldavis_test_schema.py \
+     test-assets/rtldavis-testing/extensions.py \
+     test-assets/rtldavis-testing/initialize_database.py \
+     /opt/weewx-testing/
+
 COPY --chmod=755 src/start-weewx-rtldavis-test.sh /usr/local/bin/start-weewx-rtldavis-test
 
 USER weewx
