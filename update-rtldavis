@@ -75,6 +75,20 @@ def release_key(tag):
     return tuple(map(int, match.group(1).split("."))) + (int(match.group(2)),)
 
 
+def modules_for_release(tag):
+    """Return the exact approved module set for a release."""
+    if release_key(tag) >= (0, 23, 0, 2):
+        return tuple(
+            (
+                "rtldavis_receiver_diagnostics.py"
+                if name == "rtldavis_phase_c_diagnostics.py"
+                else name
+            )
+            for name in MODULES
+        )
+    return MODULES
+
+
 def latest_release():
     """Find the latest approved production release."""
     releases = fetch_json(
@@ -161,11 +175,12 @@ def main():
 
         source = Path(directory) / "bin/user"
 
+        expected_modules = modules_for_release(tag)
         actual = {p.name for p in source.glob("rtldavis*.py")}
-        if actual != set(MODULES):
+        if actual != set(expected_modules):
             fail(f"Unexpected driver module set: {actual}")
 
-        for name in MODULES:
+        for name in expected_modules:
             raw = (source / name).read_bytes()
             text = raw.decode("utf-8")
 
@@ -219,6 +234,15 @@ def main():
     ):
         docker = update_arg(docker, name, value)
 
+    legacy_module = "rtldavis_phase_c_diagnostics.py"
+    production_module = "rtldavis_receiver_diagnostics.py"
+
+    if production_module in expected_modules:
+        if legacy_module in docker:
+            docker = replace_once(docker, legacy_module, production_module)
+        elif docker.count(production_module) != 1:
+            fail("Unexpected receiver diagnostic COPY declaration")
+
     changes[DOCKERFILE] = docker.encode("utf-8")
 
     manifest = {
@@ -240,6 +264,13 @@ def main():
     for path, content in changes.items():
         path.write_bytes(content)
         print("Updated:", path)
+
+    # Remove only the explicitly superseded diagnostic module.
+    if production_module in expected_modules:
+        obsolete = DESTINATION / legacy_module
+        if obsolete.exists():
+            obsolete.unlink()
+            print("Removed obsolete module:", obsolete)
 
     print("Production release:", tag)
     print("Driver version:", version)
