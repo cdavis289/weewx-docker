@@ -22,7 +22,7 @@ This repository publishes three image families:
 - [Python RTL-Davis](/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis):
   WeeWX with the maintained Python RTL-SDR receiver.
 
-- [RTL-Davis testing](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test):
+- [RTL-Davis testing][testing-package]:
   an isolated receiver testing environment with an extended archive schema
   and receiver diagnostics.
 
@@ -401,7 +401,7 @@ The RTL-Davis testing image is published separately at
 | `sha-*` | Commit-specific build |
 | `pr-*` | Pull request build |
 
-See the [testing image package](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test)
+See the [testing image package][testing-package]
 for available tags.
 
 For formal receiver comparisons, record the exact image digest.
@@ -457,3 +457,6 @@ This project is released as open source under the [MIT license](LICENSE).
 All contributions to this project will be released under the same MIT license.
 By submitting a pull request, you are agreeing to comply with this waiver of
 copyright interest.
+
+[testing-package]:
+  https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test

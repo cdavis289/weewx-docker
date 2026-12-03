@@ -1,4 +1,4 @@
-# RTL-Davis testing container
+# RTL-Davis testing container #
 
 The RTL-Davis testing image provides an isolated WeeWX environment
 for evaluating the Python RTL-Davis receiver, testing driver changes
@@ -8,7 +8,7 @@ It shares receiver dependencies and driver modules with the production
 RTL-Davis image, but excludes MQTTSubscribe, MQTT publishing,
 Belchertown New and the production startup overlay.
 
-## Requirements
+## Requirements ##
 
 - Docker Engine and Docker Compose.
 - An AMD64 or ARM64 Linux host.
@@ -21,7 +21,7 @@ When running production and testing receivers simultaneously, use
 separate SDRs with distinct serial numbers and independent data
 directories.
 
-## Image selection
+## Image selection ##
 
 Pull the development image:
 
@@ -33,10 +33,10 @@ For reproducible testing, use a commit-specific image tag or digest.
 The develop tag is movable and should not be used to identify a
 specific test candidate.
 
-See the [testing image package](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test)
+See the [testing image package][testing-package]
 for available tags.
 
-## Initialize the testing environment
+## Initialize the testing environment ##
 
 Create a dedicated data directory:
 
@@ -60,7 +60,7 @@ The initialization command exits after preparing the testing
 environment. Existing configuration and compatible archive data
 are preserved.
 
-## Configure the weather station
+## Configure the weather station ##
 
 Edit `testing-data/weewx.conf`.
 
@@ -84,10 +84,10 @@ dedicated testing SDR.
 Select the frequency plan appropriate for your region and configure
 the ISS channel to match your weather station.
 
-See the [Python RTL-Davis driver](https://github.com/cdavis289/weewx-rtldavis-py)
+See the [Python RTL-Davis driver][python-driver]
 for additional receiver configuration options.
 
-## USB access
+## USB access ##
 
 The container runs as a non-root user with uid/gid 1000 by default.
 
@@ -110,13 +110,13 @@ USB bus and device numbers can change after unplugging a receiver
 or rebooting the host. Verify the device mapping before starting
 the container.
 
-See [production USB permissions](rtldavis-production.md#non-root-runtime-migration)
+See [production USB permissions][usb-permissions]
 for additional host permission guidance.
 
 Do not run receiver discovery or hardware test utilities against an
 SDR that is already in use.
 
-## Starting the container
+## Starting the container ##
 
 Use the supplied `docker-compose.testing.yml` deployment example.
 
@@ -135,7 +135,7 @@ After starting the container, inspect its logs for:
 - Periodic receiver diagnostic summaries.
 - Archive record generation.
 
-## Persistent storage
+## Persistent storage ##
 
 The container stores its configuration, archive and diagnostic
 captures under `/data`.
@@ -152,7 +152,7 @@ Bundled driver modules and the testing schema are synchronized
 at startup. Local modifications to these installed files may
 be overwritten.
 
-## Testing archive
+## Testing archive ##
 
 The testing database extends the standard WeeWX extended archive
 schema with twelve wind validation observations:
@@ -189,7 +189,7 @@ wind_validation_archive_enabled = False
 
 Enable these options only when testing a compatible driver.
 
-## Database compatibility checks
+## Database compatibility checks ##
 
 The startup process creates a new archive when none exists.
 
@@ -206,7 +206,7 @@ modified or replaced.
 Back up the testing archive before performing any schema migration.
 Do not use the production archive as the testing database.
 
-## Receiver diagnostics
+## Receiver diagnostics ##
 
 Receiver and frame diagnostics are enabled by default.
 
@@ -229,7 +229,7 @@ receiver_max_files = 100
 Receiver diagnostic captures can be used to investigate reception
 gaps, synchronization losses and other abnormal receiver behavior.
 
-## Wind gust diagnostics
+## Wind gust diagnostics ##
 
 Wind validation and gust diagnostic capture are enabled by default.
 
@@ -250,7 +250,7 @@ gust_diagnostics_max_files = 100
 Adjust the capture thresholds to suit the testing objectives
 and expected weather conditions.
 
-## Diagnostic storage limits
+## Diagnostic storage limits ##
 
 The default configuration includes diagnostic storage controls:
 
@@ -267,7 +267,7 @@ Review the diagnostic directories periodically during extended
 testing. The archive database is not governed by these diagnostic
 capture limits.
 
-## External services
+## External services ##
 
 The testing image intentionally restricts WeeWX engine services.
 
@@ -281,7 +281,7 @@ Do not copy an entire production configuration into the testing
 environment. Start with the supplied testing configuration and
 transfer only the required station and receiver settings.
 
-## Inspecting the archive
+## Inspecting the archive ##
 
 Use SQLite on the host to inspect the testing database without
 modifying it.
@@ -319,7 +319,7 @@ sqlite3 -readonly testing-data/archive/weewx-test.sdb \
 NULL wind validation observations are expected when the installed
 driver or configuration does not populate those fields.
 
-## A/B receiver testing
+## A/B receiver testing ##
 
 The production and testing containers can receive transmissions
 from the same Davis weather station using separate SDRs.
@@ -338,7 +338,7 @@ For meaningful comparisons:
 A second test phase with the SDR assignments exchanged can help
 distinguish receiver hardware differences from driver behavior.
 
-## Upgrading
+## Upgrading ##
 
 Stop only the testing container before upgrading.
 
@@ -358,7 +358,7 @@ changing diagnostic settings.
 For repeatable testing, record the image digest rather than
 relying exclusively on a movable tag.
 
-## Troubleshooting
+## Troubleshooting ##
 
 | Symptom | Recommended action |
 | --- | --- |
@@ -372,7 +372,7 @@ relying exclusively on a movable tag.
 | Wind validation fields are NULL | Check driver support and configuration |
 | Diagnostic directory grows | Review capture thresholds and retention settings |
 
-## Offline smoke testing
+## Offline smoke testing ##
 
 Repository contributors can validate a testing image without
 receiver hardware:
@@ -388,7 +388,7 @@ summaries, database persistence and startup rejection behavior.
 
 Physical receiver operation requires separate hardware validation.
 
-## Security
+## Security ##
 
 Published testing images are built for AMD64 and ARM64.
 
@@ -397,3 +397,8 @@ bill of materials generation and security attestations.
 
 Use the published image digest to identify the exact image
 being evaluated.
+
+[testing-package]:
+  https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test
+[python-driver]: https://github.com/cdavis289/weewx-rtldavis-py
+[usb-permissions]: rtldavis-production.md#non-root-runtime-migration

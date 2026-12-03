@@ -51,12 +51,14 @@ repos:
     rev: v0.46.0
     hooks:
       - id: markdownlint
+        language_version: 22.23.5
         args:
           - --config=.mdl_config.yaml
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.6.2
     hooks:
       - id: prettier
+        language_version: 22.23.5
         # This is the latest version of v3 available from NPM. The pre-commit
         # mirror does not pull tags for old major versions once a new major
         # version tag is published.
