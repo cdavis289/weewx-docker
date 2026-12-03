@@ -264,7 +264,12 @@ class UpdaterTests(unittest.TestCase):
             destination.mkdir()
 
             dockerfile = root / "Dockerfile.rtldavis"
-            dockerfile.write_text(Path("Dockerfile.rtldavis").read_text())
+            fixture = Path("Dockerfile.rtldavis").read_text()
+            fixture = fixture.replace(
+                f"test-assets/rtldavis/{production}",
+                f"test-assets/rtldavis/{legacy}",
+            )
+            dockerfile.write_text(fixture)
 
             manifest_path = destination / "source-manifest.json"
 
@@ -381,8 +386,18 @@ class UpdaterTests(unittest.TestCase):
 
             docker = dockerfile.read_text()
 
-            self.assertNotIn(legacy, docker)
-            self.assertIn(production, docker)
+            self.assertNotIn(f"test-assets/rtldavis/{legacy}", docker)
+            self.assertEqual(docker.count(f"test-assets/rtldavis/{production}"), 1)
+            # Startup cleanup references must remain unchanged.
+            original = original_dockerfile.decode()
+            self.assertEqual(
+                docker.count(f"/data/bin/user/{legacy}"),
+                original.count(f"/data/bin/user/{legacy}"),
+            )
+            self.assertEqual(
+                docker.count(f"/opt/weewx-extensions/weewx-rtldavis/{legacy}"),
+                original.count(f"/opt/weewx-extensions/weewx-rtldavis/{legacy}"),
+            )
             self.assertIn(
                 "ARG RTL_DAVIS_RELEASE=v0.23.0-prod.2",
                 docker,
