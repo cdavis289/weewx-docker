@@ -131,6 +131,90 @@ grep -q "Custom extension must survive" \
 
 echo "Retired module cleanup verified."
 
+echo "=== PERSISTENT BELCHERTOWN OVERRIDES ==="
+
+# Create overrides using the container runtime user.
+docker run --rm \
+  --entrypoint /bin/sh \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+    root=/data/skin-overrides/new-belchertown
+    mkdir -p "$root/js"
+
+    printf "%s\n" "CUSTOM ABOUT PAGE" > "$root/about.inc"
+    printf "%s\n" "CUSTOM JAVASCRIPT" > "$root/js/custom-test.js"
+    printf "%s\n" "DO NOT REPLACE EXISTING CHARTS" > "$root/charts.conf"
+  '
+
+for attempt in 1 2; do
+  echo "Testing override startup ${attempt}"
+
+  CONTAINER="$(docker create \
+    --entrypoint /usr/local/bin/start-weewx-rtldavis-overlay \
+    -v "${TEST_DATA}:/data" \
+    "${IMAGE}")"
+
+  timeout 60s docker start -a "${CONTAINER}" \
+    > "${TEST_ROOT}/startup.log" 2>&1 || true
+
+  docker rm -f "${CONTAINER}" > /dev/null
+  CONTAINER=""
+
+  grep -q "Applying persistent Belchertown skin overrides" \
+    "${TEST_ROOT}/startup.log"
+
+  grep -q "Installing/updating Belchertown New Python extension" \
+    "${TEST_ROOT}/startup.log"
+
+  grep -qx "CUSTOM ABOUT PAGE" \
+    "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+  grep -qx "CUSTOM JAVASCRIPT" \
+    "${TEST_DATA}/skins/new-belchertown/js/custom-test.js"
+
+  grep -q "preserve_me" \
+    "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+  test -f "${TEST_DATA}/skins/new-belchertown/skin.conf"
+  test -f "${TEST_DATA}/skins/new-belchertown/style.css"
+  test -f "${TEST_DATA}/skins/new-belchertown/about/index.html.tmpl"
+
+  cmp "${TEST_DATA}/skin-overrides/new-belchertown/about.inc" \
+    "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+done
+
+echo "Persistent skin overrides verified."
+
+echo "=== UNSAFE OVERRIDE REJECTION ==="
+
+docker run --rm \
+  --entrypoint /bin/sh \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+    ln -s /etc/passwd \
+      /data/skin-overrides/new-belchertown/unsafe-link
+  '
+
+if docker run --rm \
+  -v "${TEST_DATA}:/data" "${IMAGE}" \
+  > "${TEST_ROOT}/startup.log" 2>&1; then
+  echo "Expected unsafe override rejection" >&2
+  exit 1
+fi
+
+grep -q "overrides must contain only regular files and directories" \
+  "${TEST_ROOT}/startup.log"
+
+grep -qx "CUSTOM ABOUT PAGE" \
+  "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+docker run --rm \
+  --entrypoint /bin/sh \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+    rm /data/skin-overrides/new-belchertown/unsafe-link
+  '
+
+echo "Unsafe override rejection verified."
+
 echo "=== READ-ONLY DATA REJECTION ==="
 if docker run --rm -v "${TEST_DATA}:/data:ro" "${IMAGE}" \
   > "${TEST_ROOT}/readonly.log" 2>&1; then

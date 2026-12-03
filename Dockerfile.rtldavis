@@ -121,6 +121,36 @@ for directory in /data/bin/user /data/skins /data/skins/new-belchertown; do
   fi
 done
 
+# Validate optional persistent skin overrides before replacing extensions.
+skin_override_root="/data/skin-overrides"
+skin_override_dir="$skin_override_root/new-belchertown"
+
+if [ -L "$skin_override_root" ] || [ -L "$skin_override_dir" ]; then
+  echo "ERROR: Belchertown override paths must not be symbolic links." >&2
+  exit 1
+fi
+
+if [ -e "$skin_override_dir" ]; then
+  if [ ! -d "$skin_override_dir" ] || [ ! -r "$skin_override_dir" ] || [ ! -x "$skin_override_dir" ]; then
+    echo "ERROR: Belchertown override directory must be readable/searchable." >&2
+    exit 1
+  fi
+
+  invalid_override="$(find "$skin_override_dir" -mindepth 1 ! -type f ! -type d -print -quit)"
+
+  if [ -n "$invalid_override" ]; then
+    echo "ERROR: Belchertown overrides must contain only regular files and directories." >&2
+    exit 1
+  fi
+
+  bundled_link="$(find /opt/weewx-extensions/weewx-belchertown-new/new-belchertown -type l -print -quit)"
+
+  if [ -n "$bundled_link" ]; then
+    echo "ERROR: Cannot safely apply overrides to a skin containing symbolic links." >&2
+    exit 1
+  fi
+fi
+
 # A private temporary directory avoids stale charts from previous starts.
 backup_dir="$(mktemp -d)"
 trap 'rm -rf "$backup_dir"' EXIT
@@ -153,6 +183,13 @@ rm -rf /data/skins/new-belchertown
 mkdir -p /data/skins/new-belchertown
 cp -a /opt/weewx-extensions/weewx-belchertown-new/new-belchertown/. \
   /data/skins/new-belchertown/
+
+# Apply station-specific files without modifying the bundled skin.
+if [ -d "$skin_override_dir" ]; then
+  echo "Applying persistent Belchertown skin overrides"
+  cp -a --no-preserve=ownership "$skin_override_dir/." \
+    /data/skins/new-belchertown/
+fi
 
 if [ -f "$backup_dir/charts.conf" ]; then
   cp "$backup_dir/charts.conf" /data/skins/new-belchertown/charts.conf
