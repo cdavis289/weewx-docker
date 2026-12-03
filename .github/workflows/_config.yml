@@ -22,6 +22,9 @@ on:  # yamllint disable-line rule:truthy
       rtldavis_image_name:
         description: The rtldavis container image name
         value: cdavis289/weewx-rtldavis
+      rtldavis_testing_image_name:
+        description: The RTL-Davis testing container image name
+        value: cdavis289/weewx-rtldavis-test
       platforms:
         description: The platforms to build (JSON array string)
         value: ${{ inputs.platforms }}

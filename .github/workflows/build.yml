@@ -136,6 +136,9 @@ jobs:
       - rtldavis-build
       - rtldavis-test
       - publish-rtldavis-manifest
+      - rtldavis-testing-build
+      - rtldavis-testing-test
+      - publish-rtldavis-testing-manifest
     # Run whether dependencies succeed, fail, or are skipped so the gate can
     # evaluate their results -- but NOT when the run itself is cancelled (for
     # example when superseded via `concurrency`). `always()` would execute
@@ -160,6 +163,22 @@ jobs:
           [[ "${{ needs.rtldavis-build.result }}" =~ ^(success|skipped)$ ]] || { echo "rtldavis-build: ${{ needs.rtldavis-build.result }}"; exit 1; }
           [[ "${{ needs.rtldavis-test.result }}" =~ ^(success|skipped)$ ]] || { echo "rtldavis-test: ${{ needs.rtldavis-test.result }}"; exit 1; }
           [[ "${{ needs.publish-rtldavis-manifest.result }}" =~ ^(success|skipped)$ ]] || { echo "publish-rtldavis-manifest: ${{ needs.publish-rtldavis-manifest.result }}"; exit 1; }
+          EXPECTED="${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'skipped' || 'success' }}"
+
+          for job in \
+            "rtldavis-testing-build:${{ needs.rtldavis-testing-build.result }}" \
+            "rtldavis-testing-test:${{ needs.rtldavis-testing-test.result }}" \
+            "publish-rtldavis-testing-manifest:${{ needs.publish-rtldavis-testing-manifest.result }}"
+          do
+            name="${job%%:*}"
+            result="${job#*:}"
+
+            if [[ "$result" != "$EXPECTED" ]]; then
+              echo "::error::$name returned $result; expected $EXPECTED"
+              exit 1
+            fi
+          done
+
           echo "All required jobs passed."
 
   publish-manifest:
@@ -239,6 +258,66 @@ jobs:
       attestations: write
     with:
       image-name: ${{ needs.config.outputs.rtldavis_image_name }}
+      platforms: ${{ needs.config.outputs.platforms }}
+
+  rtldavis-testing-build:
+    name: Build and Publish RTL-Davis Testing Container
+    needs:
+      - config
+      - publish-manifest
+    if: |
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    with:
+      platforms: ${{ needs.config.outputs.platforms }}
+      image-name: ${{ needs.config.outputs.rtldavis_testing_image_name }}
+      context: .
+      dockerfile: ./Dockerfile.rtldavis
+      cache-scope: rtldavis-testing
+      target: testing
+      scan-severity: CRITICAL,HIGH
+      upload-scan-results: false
+      build-args: |
+        WEEWX_BASE_IMAGE=ghcr.io/${{ needs.config.outputs.image_name }}:${{ needs.publish-manifest.outputs.primary-image-tag }}
+
+  rtldavis-testing-test:
+    name: Test RTL-Davis Testing Container
+    needs:
+      - config
+      - rtldavis-testing-build
+    if: |
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/_test-rtldavis-testing.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    with:
+      image-name: ${{ needs.config.outputs.rtldavis_testing_image_name }}
+
+  publish-rtldavis-testing-manifest:
+    name: Publish RTL-Davis Testing Manifest
+    needs:
+      - config
+      - rtldavis-testing-build
+      - rtldavis-testing-test
+    uses: cdavis289/reusable-workflows/.github/workflows/container-publish-manifest.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image-name: ${{ needs.config.outputs.rtldavis_testing_image_name }}
       platforms: ${{ needs.config.outputs.platforms }}
 
   mirror-to-dockerhub:
