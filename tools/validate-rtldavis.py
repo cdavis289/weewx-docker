@@ -23,6 +23,28 @@ MODULES = {
 }
 
 
+
+def modules_for_release(tag):
+    """Return the exact approved module set for a release."""
+    match = re.fullmatch(
+        r"v([0-9]+)\.([0-9]+)\.([0-9]+)-prod\.([1-9][0-9]*)",
+        tag,
+    )
+
+    if not match:
+        if tag == "unreleased":
+            return MODULES.copy()
+        raise SystemExit("Invalid production release")
+
+    if tuple(map(int, match.groups())) >= (0, 23, 0, 2):
+        return (
+            MODULES - {"rtldavis_phase_c_diagnostics.py"}
+            | {"rtldavis_receiver_diagnostics.py"}
+        )
+
+    return MODULES.copy()
+
+
 def main():
     """Validate driver integrity and optional imports."""
     parser = argparse.ArgumentParser()
@@ -40,6 +62,7 @@ def main():
 
     manifest = json.loads(Path(args.manifest).read_text())
     root = Path(args.directory).resolve()
+    expected_modules = modules_for_release(manifest["release"])
 
     if not (manifest["repository"] == "cdavis289/weewx-rtldavis-py"):
         raise SystemExit(
@@ -49,14 +72,14 @@ def main():
         raise SystemExit(
             "Validation failed: re.fullmatch('[0-9a-f]{40}', manifest['commit'])"
         )
-    if not (set(manifest["modules"]) == MODULES):
-        raise SystemExit("Validation failed: set(manifest['modules']) == MODULES")
+    if not (set(manifest["modules"]) == expected_modules):
+        raise SystemExit("Validation failed: unexpected manifest module set")
 
     actual = {p.name for p in root.glob("rtldavis*.py")}
-    if not (actual == MODULES):
+    if not (actual == expected_modules):
         raise SystemExit(actual)
 
-    for name in sorted(MODULES):
+    for name in sorted(expected_modules):
         path = root / name
         content = path.read_bytes()
         hashes = manifest["modules"][name]
@@ -107,7 +130,7 @@ def main():
             raise SystemExit(root)
         sys.path.insert(0, str(root.parent))
 
-        for name in sorted(MODULES):
+        for name in sorted(expected_modules):
             module = importlib.import_module("user." + Path(name).stem)
             if not (Path(module.__file__).resolve() == root / name):
                 raise SystemExit(
