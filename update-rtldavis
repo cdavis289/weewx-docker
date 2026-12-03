@@ -238,9 +238,12 @@ def main():
     production_module = "rtldavis_receiver_diagnostics.py"
 
     if production_module in expected_modules:
-        if legacy_module in docker:
-            docker = replace_once(docker, legacy_module, production_module)
-        elif docker.count(production_module) != 1:
+        legacy_copy = f"test-assets/rtldavis/{legacy_module}"
+        production_copy = f"test-assets/rtldavis/{production_module}"
+
+        if docker.count(legacy_copy) == 1 and production_copy not in docker:
+            docker = replace_once(docker, legacy_copy, production_copy)
+        elif legacy_copy in docker or docker.count(production_copy) != 1:
             fail("Unexpected receiver diagnostic COPY declaration")
 
     changes[DOCKERFILE] = docker.encode("utf-8")
