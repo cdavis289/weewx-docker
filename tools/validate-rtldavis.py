@@ -23,7 +23,6 @@ MODULES = {
 }
 
 
-
 def modules_for_release(tag):
     """Return the exact approved module set for a release."""
     match = re.fullmatch(
@@ -37,10 +36,9 @@ def modules_for_release(tag):
         raise SystemExit("Invalid production release")
 
     if tuple(map(int, match.groups())) >= (0, 23, 0, 2):
-        return (
-            MODULES - {"rtldavis_phase_c_diagnostics.py"}
-            | {"rtldavis_receiver_diagnostics.py"}
-        )
+        return MODULES - {"rtldavis_phase_c_diagnostics.py"} | {
+            "rtldavis_receiver_diagnostics.py"
+        }
 
     return MODULES.copy()
 
