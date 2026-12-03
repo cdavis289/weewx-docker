@@ -1,5 +1,6 @@
 """Initialize and validate the isolated RTL-Davis testing database."""
 
+import importlib
 import sqlite3
 import sys
 from pathlib import Path
@@ -10,45 +11,36 @@ import weewx.manager
 
 sys.path.insert(0, "/data/bin")
 
-from user.rtldavis_test_schema import schema
+schema = importlib.import_module("user.rtldavis_test_schema").schema
 
 
 def validate_database(path):
     """Validate an existing database without modifying it."""
-
     with sqlite3.connect(
         path.as_uri() + "?mode=ro",
         uri=True,
         timeout=10,
     ) as connection:
 
-        result = connection.execute(
-            "PRAGMA quick_check"
-        ).fetchall()
+        result = connection.execute("PRAGMA quick_check").fetchall()
 
         if result != [("ok",)]:
             raise RuntimeError(f"Database integrity check failed: {result}")
 
         columns = {
             row[1]: row[2].upper()
-            for row in connection.execute(
-                "PRAGMA table_info(archive)"
-            )
+            for row in connection.execute("PRAGMA table_info(archive)")
         }
 
         expected = {name for name, _ in schema["table"]}
         missing = expected - columns.keys()
 
         if missing:
-            raise RuntimeError(
-                "Missing archive columns: "
-                + ", ".join(sorted(missing))
-            )
+            raise RuntimeError("Missing archive columns: " + ", ".join(sorted(missing)))
 
         # Validate declared SQLite types for required columns.
         expected_types = {
-            name: definition.split()[0].upper()
-            for name, definition in schema["table"]
+            name: definition.split()[0].upper() for name, definition in schema["table"]
         }
 
         mismatches = [
@@ -59,8 +51,7 @@ def validate_database(path):
 
         if mismatches:
             raise RuntimeError(
-                "Incompatible archive column types: "
-                + "; ".join(sorted(mismatches))
+                "Incompatible archive column types: " + "; ".join(sorted(mismatches))
             )
 
         tables = {
@@ -70,10 +61,7 @@ def validate_database(path):
             )
         }
 
-        expected_tables = {
-            f"archive_day_{name}"
-            for name, _ in schema["day_summaries"]
-        }
+        expected_tables = {f"archive_day_{name}" for name, _ in schema["day_summaries"]}
 
         expected_tables.add("archive_day__metadata")
 
@@ -81,13 +69,10 @@ def validate_database(path):
 
         if missing_tables:
             raise RuntimeError(
-                "Missing daily summary tables: "
-                + ", ".join(sorted(missing_tables))
+                "Missing daily summary tables: " + ", ".join(sorted(missing_tables))
             )
 
-        records = connection.execute(
-            "SELECT COUNT(*) FROM archive"
-        ).fetchone()[0]
+        records = connection.execute("SELECT COUNT(*) FROM archive").fetchone()[0]
 
         print(f"Archive columns: {len(columns)}")
         print(f"Database tables: {len(tables)}")
@@ -96,6 +81,7 @@ def validate_database(path):
 
 
 def main():
+    """Initialize or validate the testing archive database."""
     config = ConfigObj("/data/weewx.conf", file_error=True)
 
     if config.get("WEEWX_ROOT") != "/data":
@@ -119,9 +105,7 @@ def main():
 
     for section, key, expected in required:
         if section.get(key) != expected:
-            raise RuntimeError(
-                f"Invalid testing database setting: {key}"
-            )
+            raise RuntimeError(f"Invalid testing database setting: {key}")
 
     filename = database["database_name"]
 
