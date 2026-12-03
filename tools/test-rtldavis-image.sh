@@ -84,6 +84,16 @@ echo "=== STARTUP OVERLAY ==="
 
 mkdir -p "${TEST_DATA}/skins/new-belchertown"
 
+# Simulate an existing installation with a retired driver module
+# and an unrelated custom extension.
+mkdir -p "${TEST_DATA}/bin/user"
+
+printf '%s\n' '# Legacy Phase C module' \
+  > "${TEST_DATA}/bin/user/rtldavis_phase_c_diagnostics.py"
+
+printf '%s\n' '# Custom extension must survive' \
+  > "${TEST_DATA}/bin/user/custom_extension.py"
+
 printf '%s\n' \
   '# CUSTOM TEST CHARTS FILE' \
   '[test_marker]' \
@@ -110,6 +120,16 @@ grep -q "Installing/updating Belchertown New Python extension" \
 
 grep -q "preserve_me" \
   "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+echo "=== RETIRED MODULE CLEANUP ==="
+
+test ! -e "${TEST_DATA}/bin/user/rtldavis_phase_c_diagnostics.py"
+test -f "${TEST_DATA}/bin/user/rtldavis_receiver_diagnostics.py"
+
+grep -q "Custom extension must survive" \
+  "${TEST_DATA}/bin/user/custom_extension.py"
+
+echo "Retired module cleanup verified."
 
 echo "=== READ-ONLY DATA REJECTION ==="
 if docker run --rm -v "${TEST_DATA}:/data:ro" "${IMAGE}" \

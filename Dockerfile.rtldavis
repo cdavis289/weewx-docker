@@ -128,6 +128,13 @@ trap 'rm -rf "$backup_dir"' EXIT
 echo "Installing/updating weewx-rtldavis driver into /data/bin/user/rtldavis.py"
 cp /opt/weewx-extensions/weewx-rtldavis/rtldavis*.py /data/bin/user/
 
+# Remove explicitly retired driver modules only after copying
+# the replacement modules successfully.
+if [ -f /opt/weewx-extensions/weewx-rtldavis/rtldavis_receiver_diagnostics.py ] \
+  && [ ! -e /opt/weewx-extensions/weewx-rtldavis/rtldavis_phase_c_diagnostics.py ]; then
+  rm -f /data/bin/user/rtldavis_phase_c_diagnostics.py
+fi
+
 if [ ! -f /data/bin/user/MQTTSubscribe.py ]; then
   echo "Installing WeeWX MQTTSubscribe service into /data/bin/user/MQTTSubscribe.py"
   cp /opt/weewx-extensions/MQTTSubscribe/MQTTSubscribe.py /data/bin/user/MQTTSubscribe.py
