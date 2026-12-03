@@ -1,0 +1,17 @@
+---
+name: weewx-rtldavis-testing
+
+services:
+  weewx-rtldavis-test:
+    image: ${RTL_DAVIS_TEST_IMAGE:-ghcr.io/cdavis289/weewx-rtldavis-test:develop}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 90s
+    network_mode: none
+    group_add:
+      - "${RTL_SDR_GID:?Set the host RTL-SDR group GID}"
+    device_cgroup_rules:
+      - "c 189:* rw"
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - ./testing-data:/data

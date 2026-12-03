@@ -1,0 +1,399 @@
+# RTL-Davis testing container
+
+The RTL-Davis testing image provides an isolated WeeWX environment
+for evaluating the Python RTL-Davis receiver, testing driver changes
+and collecting receiver diagnostics.
+
+It shares receiver dependencies and driver modules with the production
+RTL-Davis image, but excludes MQTTSubscribe, MQTT publishing,
+Belchertown New and the production startup overlay.
+
+## Requirements
+
+- Docker Engine and Docker Compose.
+- An AMD64 or ARM64 Linux host.
+- A compatible RTL-SDR USB receiver.
+- A compatible Davis wireless weather station.
+- A writable testing data directory.
+- Permission to access the testing SDR.
+
+When running production and testing receivers simultaneously, use
+separate SDRs with distinct serial numbers and independent data
+directories.
+
+## Image selection
+
+Pull the development image:
+
+```console
+docker pull ghcr.io/cdavis289/weewx-rtldavis-test:develop
+```
+
+For reproducible testing, use a commit-specific image tag or digest.
+The develop tag is movable and should not be used to identify a
+specific test candidate.
+
+See the [testing image package](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test)
+for available tags.
+
+## Initialize the testing environment
+
+Create a dedicated data directory:
+
+```console
+mkdir -p testing-data
+sudo chown 1000:1000 testing-data
+```
+
+Initialize the configuration and archive without accessing receiver
+hardware:
+
+```console
+docker run --rm \
+  --network none \
+  -v "$PWD/testing-data:/data" \
+  ghcr.io/cdavis289/weewx-rtldavis-test:develop \
+  --init-only
+```
+
+The initialization command exits after preparing the testing
+environment. Existing configuration and compatible archive data
+are preserved.
+
+## Configure the weather station
+
+Edit `testing-data/weewx.conf`.
+
+Update the location, latitude, longitude and altitude in the
+`[Station]` section.
+
+Configure the dedicated receiver:
+
+```ini
+[Rtldavis]
+    driver = user.rtldavis
+    hardware_name = RTL-Davis Test Receiver
+    device = REPLACE_WITH_SDR_SERIAL
+    transceiver_frequency = US
+    iss_channel = 8
+```
+
+Replace the device placeholder with the serial number of the
+dedicated testing SDR.
+
+Select the frequency plan appropriate for your region and configure
+the ISS channel to match your weather station.
+
+See the [Python RTL-Davis driver](https://github.com/cdavis289/weewx-rtldavis-py)
+for additional receiver configuration options.
+
+## USB access
+
+The container runs as a non-root user with uid/gid 1000 by default.
+
+Use restricted host udev permissions and the appropriate supplemental
+group to grant access to the testing SDR.
+
+Inspect the USB devices on the host:
+
+```console
+lsusb
+ls -l /dev/bus/usb/*/*
+```
+
+Identify the USB device corresponding to the dedicated testing SDR.
+
+Avoid privileged containers. Prefer mapping only the required USB
+device when possible.
+
+USB bus and device numbers can change after unplugging a receiver
+or rebooting the host. Verify the device mapping before starting
+the container.
+
+See [production USB permissions](rtldavis-production.md#non-root-runtime-migration)
+for additional host permission guidance.
+
+Do not run receiver discovery or hardware test utilities against an
+SDR that is already in use.
+
+## Starting the container
+
+Use the supplied `docker-compose.testing.yml` deployment example.
+
+Configure its image tag, testing data directory, USB device and
+supplemental group before starting the service.
+
+Do not share the production data directory with the testing
+container.
+
+After starting the container, inspect its logs for:
+
+- Successful testing database validation.
+- Successful configuration validation.
+- Receiver acquisition.
+- Incoming Davis transmitter packets.
+- Periodic receiver diagnostic summaries.
+- Archive record generation.
+
+## Persistent storage
+
+The container stores its configuration, archive and diagnostic
+captures under `/data`.
+
+| Path | Purpose |
+| --- | --- |
+| `/data/weewx.conf` | Persistent testing configuration |
+| `/data/archive/weewx-test.sdb` | SQLite weather archive |
+| `/data/bin/user` | Installed driver and schema modules |
+| `/data/receiver-diagnostics` | Receiver diagnostic captures |
+| `/data/gust-diagnostics` | Wind gust diagnostic captures |
+
+Bundled driver modules and the testing schema are synchronized
+at startup. Local modifications to these installed files may
+be overwritten.
+
+## Testing archive
+
+The testing database extends the standard WeeWX extended archive
+schema with twelve wind validation observations:
+
+| Observation | Purpose |
+| --- | --- |
+| `windGust10` | Ten-minute wind gust observation |
+| `windGust10Raw` | Raw ten-minute wind gust observation |
+| `windGust5Rx` | Receiver-derived five-minute gust |
+| `windGust10Rx` | Receiver-derived ten-minute gust |
+| `windGust10RxAtIss` | Receiver-derived gust at the ISS observation |
+| `windGust10Age` | Age of the ISS gust observation |
+| `windGust10Timestamp` | Timestamp associated with the gust observation |
+| `windGust5RxSamples` | Five-minute receiver sample count |
+| `windGust10RxSamples` | Ten-minute receiver sample count |
+| `windGust10RxSpan` | Ten-minute receiver sample coverage span |
+| `windGust10RxSamplesAtIss` | Receiver sample count at the ISS observation |
+| `windGust10RxSpanAtIss` | Receiver sample coverage span at the ISS observation |
+
+These observations also have daily summary tables.
+
+The default archive interval is 300 seconds.
+
+The presence of these database columns does not guarantee that
+the installed driver populates them. A compatible driver and
+appropriate configuration are required.
+
+The following options are disabled by default:
+
+```ini
+wind_gust10_enabled = False
+wind_validation_archive_enabled = False
+```
+
+Enable these options only when testing a compatible driver.
+
+## Database compatibility checks
+
+The startup process creates a new archive when none exists.
+
+Existing archives are checked for:
+
+- SQLite database integrity.
+- Required archive columns.
+- Compatible column types.
+- Required daily summary tables.
+
+Incompatible databases are rejected rather than automatically
+modified or replaced.
+
+Back up the testing archive before performing any schema migration.
+Do not use the production archive as the testing database.
+
+## Receiver diagnostics
+
+Receiver and frame diagnostics are enabled by default.
+
+Relevant options in the Rtldavis section include:
+
+```ini
+frame_diagnostics_enabled = True
+diagnostic_summary_enabled = True
+diagnostic_summary_seconds = 300
+
+receiver_diagnostics_enabled = True
+receiver_diagnostics_path = /data/receiver-diagnostics
+receiver_before_seconds = 180
+receiver_after_seconds = 60
+receiver_max_events = 20000
+receiver_max_pending = 8
+receiver_max_files = 100
+```
+
+Receiver diagnostic captures can be used to investigate reception
+gaps, synchronization losses and other abnormal receiver behavior.
+
+## Wind gust diagnostics
+
+Wind validation and gust diagnostic capture are enabled by default.
+
+```ini
+wind_validation_enabled = True
+wind_validation_summary_seconds = 60
+
+gust_diagnostics_enabled = True
+gust_diagnostics_path = /data/gust-diagnostics
+gust_absolute_threshold_mph = 50
+gust_ratio_threshold = 5
+gust_ratio_minimum_mph = 25
+gust_capture_before_seconds = 300
+gust_capture_after_seconds = 60
+gust_diagnostics_max_files = 100
+```
+
+Adjust the capture thresholds to suit the testing objectives
+and expected weather conditions.
+
+## Diagnostic storage limits
+
+The default configuration includes diagnostic storage controls:
+
+```ini
+diagnostic_storage_max_bytes = 52428800
+diagnostic_cleanup_seconds = 300
+diagnostic_write_retry_seconds = 30
+```
+
+The configured storage limit is 50 MiB. Receiver and gust
+diagnostics also have individual file and capture limits.
+
+Review the diagnostic directories periodically during extended
+testing. The archive database is not governed by these diagnostic
+capture limits.
+
+## External services
+
+The testing image intentionally restricts WeeWX engine services.
+
+MQTT publishing, REST publishing and report generation are not
+enabled in the default testing configuration.
+
+Unsupported services in the engine service lists cause startup
+validation to fail.
+
+Do not copy an entire production configuration into the testing
+environment. Start with the supplied testing configuration and
+transfer only the required station and receiver settings.
+
+## Inspecting the archive
+
+Use SQLite on the host to inspect the testing database without
+modifying it.
+
+Examples require the SQLite command-line utility.
+
+Inspect the latest archive records:
+
+```console
+sqlite3 -readonly testing-data/archive/weewx-test.sdb \
+  "SELECT datetime(dateTime,'unixepoch','localtime'),
+          rxCheckPercent, windSpeed, windGust
+   FROM archive ORDER BY dateTime DESC LIMIT 10;"
+```
+
+Calculate average and minimum receiver coverage:
+
+```console
+sqlite3 -readonly testing-data/archive/weewx-test.sdb \
+  "SELECT COUNT(rxCheckPercent),
+          AVG(rxCheckPercent),
+          MIN(rxCheckPercent)
+   FROM archive;"
+```
+
+Inspect recorded wind validation observations:
+
+```console
+sqlite3 -readonly testing-data/archive/weewx-test.sdb \
+  "SELECT datetime(dateTime,'unixepoch','localtime'),
+          windGust, windGust10, windGust10Raw, windGust10Rx
+   FROM archive ORDER BY dateTime DESC LIMIT 10;"
+```
+
+NULL wind validation observations are expected when the installed
+driver or configuration does not populate those fields.
+
+## A/B receiver testing
+
+The production and testing containers can receive transmissions
+from the same Davis weather station using separate SDRs.
+
+For meaningful comparisons:
+
+- Use distinct SDR serial numbers.
+- Use independent persistent data directories.
+- Match frequency plans and transmitter channels.
+- Match archive intervals and unit systems.
+- Record the exact image digest and driver revision.
+- Compare overlapping complete archive intervals.
+- Exclude partial startup intervals.
+- Avoid changing test conditions during an evaluation.
+
+A second test phase with the SDR assignments exchanged can help
+distinguish receiver hardware differences from driver behavior.
+
+## Upgrading
+
+Stop only the testing container before upgrading.
+
+Back up the complete testing data directory while the container
+is stopped.
+
+Pull the desired image and recreate the testing service using
+the existing data directory.
+
+The startup process preserves the existing configuration and
+compatible archive database while refreshing the bundled driver
+and schema files.
+
+Review driver release notes before enabling new observations or
+changing diagnostic settings.
+
+For repeatable testing, record the image digest rather than
+relying exclusively on a movable tag.
+
+## Troubleshooting
+
+| Symptom | Recommended action |
+| --- | --- |
+| Data directory is not writable | Check host ownership and permissions |
+| SDR serial is not configured | Set the device option in weewx.conf |
+| SDR cannot be opened | Verify USB mapping, group permissions and device availability |
+| Receiver cannot find transmitter | Check frequency plan, ISS channel and antenna |
+| Unsupported testing services | Restore the default testing service lists |
+| Missing archive columns | Back up the database and perform an appropriate migration |
+| Missing daily summary tables | Check archive compatibility |
+| Wind validation fields are NULL | Check driver support and configuration |
+| Diagnostic directory grows | Review capture thresholds and retention settings |
+
+## Offline smoke testing
+
+Repository contributors can validate a testing image without
+receiver hardware:
+
+```console
+bash tools/test-rtldavis-testing-image.sh \
+  ghcr.io/cdavis289/weewx-rtldavis-test:develop
+```
+
+The smoke test uses isolated disposable storage and checks driver
+imports, database initialization, archive observations, daily
+summaries, database persistence and startup rejection behavior.
+
+Physical receiver operation requires separate hardware validation.
+
+## Security
+
+Published testing images are built for AMD64 and ARM64.
+
+The build pipeline includes vulnerability scanning, software
+bill of materials generation and security attestations.
+
+Use the published image digest to identify the exact image
+being evaluated.

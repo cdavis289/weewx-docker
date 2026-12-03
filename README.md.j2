@@ -15,18 +15,28 @@ This docker container can be used to quickly get a
 
 ## Available images ##
 
-This repository publishes two image families:
+This repository publishes three image families:
 
 - [Base WeeWX](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx):
   standard WeeWX with conventional station drivers.
 - [Python RTL-Davis](/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis):
   WeeWX with the maintained Python RTL-SDR receiver.
 
-The RTL-Davis image includes the tested Python driver release
-`v0.23.0-prod.1` (see the
-[driver releases](https://github.com/cdavis289/weewx-rtldavis-py/releases)).
-No separate Go receiver is needed. It also vendors MQTTSubscribe, a maintained
-WeeWX MQTT extension and Belchertown New.
+- [RTL-Davis testing](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test):
+  an isolated receiver testing environment with an extended archive schema
+  and receiver diagnostics.
+
+The production and testing RTL-Davis images share the maintained Python
+receiver and its dependencies. See the
+[driver releases](https://github.com/cdavis289/weewx-rtldavis-py/releases)
+for driver release information.
+
+No separate Go receiver is needed.
+
+The production image also vendors MQTTSubscribe, a maintained WeeWX MQTT
+extension and Belchertown New. The testing image excludes these extensions
+and provides a minimal configuration intended for receiver evaluation,
+diagnostics and driver development.
 
 For reproducible deployments, use an explicit image version. The `latest`
 tag is movable and may change after a release; existing running containers
@@ -79,6 +89,141 @@ other files at these paths may be replaced. Back up `/data` before
 upgrading. The bundled services still need configuration for your
 broker, topics, credentials and reports. See
 [RTL-Davis production maintenance](docs/rtldavis-production.md).
+
+## Running the RTL-Davis testing container ##
+
+The testing image provides an isolated WeeWX environment for evaluating
+receiver performance, collecting diagnostics and validating driver changes.
+
+| Feature | Production | Testing |
+| --- | --- | --- |
+| Python RTL-Davis receiver | Included | Included |
+| Receiver and gust diagnostics | Included | Included |
+| MQTT extensions | Included | Excluded |
+| Belchertown New | Included | Excluded |
+| External publishing services | Supported | Restricted |
+| Automatic testing archive initialization | No | Yes |
+| Extended wind validation archive | Requires configuration | Included |
+
+Both RTL-Davis images are published for AMD64 and ARM64.
+
+### Quick start ###
+
+Pull the testing image:
+
+```console
+docker pull ghcr.io/cdavis289/weewx-rtldavis-test:develop
+```
+
+Create a dedicated testing data directory:
+
+```console
+mkdir -p testing-data
+sudo chown 1000:1000 testing-data
+```
+
+Initialize the configuration and database without accessing an SDR:
+
+```console
+docker run --rm \\
+  --network none \\
+  -v "$PWD/testing-data:/data" \\
+  ghcr.io/cdavis289/weewx-rtldavis-test:develop \\
+  --init-only
+```
+
+Edit `testing-data/weewx.conf` and configure the station location,
+latitude, longitude and altitude.
+
+In the Rtldavis section, configure the dedicated testing receiver:
+
+```ini
+[Rtldavis]
+    driver = user.rtldavis
+    hardware_name = RTL-Davis Test Receiver
+    device = REPLACE_WITH_SDR_SERIAL
+    transceiver_frequency = US
+    iss_channel = 8
+```
+
+Replace the SDR serial, frequency plan and ISS channel with the
+appropriate values for your installation.
+
+When running production and testing receivers simultaneously, use
+separate SDRs and independent data directories.
+
+### Docker Compose deployment ###
+
+Use the supplied [testing Compose example](docker-compose.testing.yml).
+
+Set the supplemental group to the numeric host group with permission
+to access the SDR. The value below is an example only:
+
+```console
+export RTL_SDR_GID=46
+export RTL_DAVIS_TEST_IMAGE=ghcr.io/cdavis289/weewx-rtldavis-test:develop
+```
+
+The Compose example runs without network access and without privileged
+mode. It exposes the host USB bus, so correct SDR serial selection and
+host USB permissions are important.
+
+Start the testing service:
+
+```console
+docker compose -f docker-compose.testing.yml up -d
+```
+
+Monitor receiver acquisition and archive generation:
+
+```console
+docker compose -f docker-compose.testing.yml logs -f
+```
+
+Stop only the testing service:
+
+```console
+docker compose -f docker-compose.testing.yml stop
+```
+
+### Persistent testing data ###
+
+| Path under testing-data | Purpose |
+| --- | --- |
+| `weewx.conf` | Testing configuration |
+| `archive/weewx-test.sdb` | SQLite weather archive |
+| `bin/user` | Driver and testing schema modules |
+| `receiver-diagnostics` | Receiver diagnostic captures |
+| `gust-diagnostics` | Gust diagnostic captures |
+
+The archive includes twelve additional wind validation observations
+and corresponding daily summary tables.
+
+These fields require a compatible driver and appropriate configuration
+before they will contain observations.
+
+Receiver diagnostics and gust diagnostic captures are enabled by
+default. Diagnostic storage controls are provided in the configuration.
+
+Existing configuration and compatible database records are preserved
+when the testing container is recreated. Bundled driver and schema
+files are refreshed at startup.
+
+### Image upgrades ###
+
+For repeatable receiver testing, prefer a commit-specific tag or image
+digest rather than a movable development tag.
+
+Stop the testing service and back up its data directory before
+changing the image version. Pull the new image explicitly and recreate
+the service using the same data directory.
+
+The testing entrypoint validates existing database compatibility
+rather than automatically performing schema migrations.
+
+See the complete [RTL-Davis testing guide](docs/rtldavis-testing.md)
+for USB permissions, configuration, database queries, diagnostics,
+A/B receiver testing and troubleshooting.
 
 ## Running ##
 
@@ -246,6 +391,20 @@ for all supported base image tags. The RTL-Davis variant is published at
 latest full release also available as `:latest`.
 See the [RTL-Davis package](/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis)
 for its supported tags.
+
+The RTL-Davis testing image is published separately at
+`ghcr.io/cdavis289/weewx-rtldavis-test`.
+
+| Tag | Purpose |
+| --- | --- |
+| `develop` | Latest successful development branch build |
+| `sha-*` | Commit-specific build |
+| `pr-*` | Pull request build |
+
+See the [testing image package](https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test)
+for available tags.
+
+For formal receiver comparisons, record the exact image digest.
 
 ## Volumes ##
 

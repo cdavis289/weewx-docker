@@ -8,10 +8,10 @@ on:  # yamllint disable-line rule:truthy
   workflow_dispatch:
     inputs:
       image-tag:
-        description: Published image tag (latest, develop, edge, or a specific tag)
+        description: Image tag (auto, latest, develop, edge, or a specific tag)
         type: string
         required: true
-        default: latest
+        default: auto
 
 permissions: {}
 
@@ -21,7 +21,11 @@ concurrency:
 
 jobs:
   scan:
-    name: Rescan ${{ matrix.image }} (${{ matrix.arch }}, ${{ inputs.image-tag || 'latest' }})
+    name: >-
+      Rescan ${{ matrix.image }} (${{ matrix.arch }},
+      ${{ inputs.image-tag != '' && inputs.image-tag != 'auto'
+      && inputs.image-tag ||
+      (matrix.image == 'weewx-rtldavis-test' && 'develop' || 'latest') }})
     permissions:
       contents: read
       packages: read
@@ -30,11 +34,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [weewx, weewx-rtldavis]
+        image: [weewx, weewx-rtldavis, weewx-rtldavis-test]
         arch: [amd64, arm64]
     uses: cdavis289/reusable-workflows/.github/workflows/container-rescan.yml@e56813563dcd245b37839f7068b75ec2a847ff0f
     with:
       image-name: cdavis289/${{ matrix.image }}
       arch: ${{ matrix.arch }}
-      tag: ${{ inputs.image-tag || 'latest' }}
+      tag: >-
+        ${{ inputs.image-tag != '' && inputs.image-tag != 'auto'
+        && inputs.image-tag ||
+        (matrix.image == 'weewx-rtldavis-test' && 'develop' || 'latest') }}
       signer-workflow: cdavis289/reusable-workflows/.github/workflows/container-build.yml
