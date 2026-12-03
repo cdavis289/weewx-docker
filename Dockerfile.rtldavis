@@ -9,7 +9,7 @@ ARG DEBIAN_SUITE
 ADD https://deb.debian.org/debian-security/dists/${DEBIAN_SUITE}-security/InRelease /security
 ADD https://deb.debian.org/debian/dists/${DEBIAN_SUITE}-updates/InRelease /updates
 
-FROM ${WEEWX_BASE_IMAGE}
+FROM ${WEEWX_BASE_IMAGE} AS receiver-base
 
 USER root
 
@@ -55,6 +55,22 @@ COPY test-assets/rtldavis/rtldavis.py \
      test-assets/rtldavis/rtldavis_diagnostic_storage.py \
      test-assets/rtldavis/rtldavis_wind_validation.py \
      /opt/weewx-extensions/weewx-rtldavis/
+
+# Minimal receiver testing image.
+# Inherit the exact same runtime and driver as production.
+FROM receiver-base AS testing
+
+LABEL io.github.rtldavis.image.variant="testing"
+
+COPY --chmod=755 src/start-weewx-rtldavis-test.sh /usr/local/bin/start-weewx-rtldavis-test
+
+USER weewx
+
+ENTRYPOINT ["/usr/local/bin/start-weewx-rtldavis-test"]
+CMD []
+
+# Production remains the default build target.
+FROM receiver-base AS production
 
 # Vendor MQTTSubscribe into the image.
 # This preserves the manually installed service across image rebuilds.
