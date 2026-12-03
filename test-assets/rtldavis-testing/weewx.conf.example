@@ -1,0 +1,142 @@
+WEEWX_ROOT = /data
+debug = 0
+log_success = True
+log_failure = True
+
+[Station]
+    location = RTL-Davis Test Station
+    latitude = 0.0
+    longitude = 0.0
+    altitude = 0, foot
+    rain_year_start = 1
+    week_start = 6
+    station_type = Rtldavis
+
+[Rtldavis]
+    driver = user.rtldavis
+    hardware_name = RTL-Davis Test Receiver
+
+    # Replace with the serial number of the dedicated testing SDR.
+    device = REPLACE_WITH_SDR_SERIAL
+    transceiver_frequency = US
+    iss_channel = 8
+    anemometer_channel = 0
+    leaf_soil_channel = 0
+    temp_hum_1_channel = 0
+    temp_hum_2_channel = 0
+    rain_bucket_type = 0
+
+    save_pct_good_per_transmitter = True
+
+    # Receiver and frame diagnostics.
+    frame_diagnostics_enabled = True
+    diagnostic_summary_enabled = True
+    diagnostic_summary_seconds = 300
+
+    diagnostic_storage_max_bytes = 52428800
+    diagnostic_cleanup_seconds = 300
+    diagnostic_write_retry_seconds = 30
+
+    receiver_diagnostics_enabled = True
+    receiver_diagnostics_path = /data/receiver-diagnostics
+    receiver_before_seconds = 180
+    receiver_after_seconds = 60
+    receiver_sample_summary_seconds = 1
+    receiver_max_events = 20000
+    receiver_max_pending = 8
+    receiver_max_files = 100
+
+    # Wind validation diagnostics.
+    wind_validation_enabled = True
+    wind_validation_summary_seconds = 60
+
+    gust_diagnostics_enabled = True
+    gust_diagnostics_path = /data/gust-diagnostics
+    gust_absolute_threshold_mph = 50
+    gust_ratio_threshold = 5
+    gust_ratio_minimum_mph = 25
+    gust_capture_before_seconds = 300
+    gust_capture_after_seconds = 60
+    gust_capture_max_frames = 4096
+    gust_capture_max_events = 128
+    gust_capture_max_pending = 8
+    gust_capture_max_seconds = 180
+    gust_diagnostics_max_files = 100
+
+    # Enable only with a compatible candidate driver.
+    wind_gust10_enabled = False
+    wind_validation_archive_enabled = False
+
+    debug_parse = 0
+    debug_rain = 0
+    debug_rtld = 0
+    log_unknown_sensors = False
+    log_unmapped_sensors = False
+
+[StdConvert]
+    target_unit = US
+
+[StdQC]
+    [[MinMax]]
+        barometer = 26, 32.5, inHg
+        pressure = 24, 34.5, inHg
+        outTemp = -40, 120, degree_F
+        inTemp = 10, 120, degree_F
+        outHumidity = 0, 100
+        inHumidity = 0, 100
+        windSpeed = 0, 120, mile_per_hour
+        rain = 0, 10, inch
+
+[StdWXCalculate]
+    [[Calculations]]
+        pressure = prefer_hardware
+        altimeter = software
+        appTemp = prefer_hardware
+        barometer = prefer_hardware
+        cloudbase = prefer_hardware
+        dewpoint = prefer_hardware
+        ET = prefer_hardware
+        heatindex = prefer_hardware
+        humidex = prefer_hardware
+        inDewpoint = prefer_hardware
+        maxSolarRad = prefer_hardware
+        rainRate = prefer_hardware
+        windchill = prefer_hardware
+        windrun = prefer_hardware
+
+[StdArchive]
+    archive_interval = 300
+    record_generation = software
+    archive_delay = 15
+    data_binding = wx_binding
+
+[DataBindings]
+    [[wx_binding]]
+        database = archive_sqlite
+        table_name = archive
+        manager = weewx.manager.DaySummaryManager
+        schema = user.rtldavis_test_schema.schema
+
+[Databases]
+    [[archive_sqlite]]
+        database_name = weewx-test.sdb
+        database_type = SQLite
+
+[DatabaseTypes]
+    [[SQLite]]
+        driver = weedb.sqlite
+        SQLITE_ROOT = /data/archive
+
+[Engine]
+    [[Services]]
+        prep_services = ,
+        data_services = ,
+        process_services = weewx.engine.StdConvert, weewx.engine.StdCalibrate, weewx.engine.StdQC, weewx.wxservices.StdWXCalculate
+        xtype_services = weewx.wxxtypes.StdWXXTypes, weewx.wxxtypes.StdPressureCooker, weewx.wxxtypes.StdRainRater, weewx.wxxtypes.StdDelta
+        archive_services = weewx.engine.StdArchive,
+        restful_services = ,
+        report_services = ,
+
+[Logging]
+    [[root]]
+        handlers = console,
