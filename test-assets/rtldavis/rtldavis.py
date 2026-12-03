@@ -375,6 +375,15 @@ class RtldavisConfigurationEditor(weewx.drivers.AbstractConfEditor):
         settings['rain_bucket_type'] = self._prompt('rain_bucket_type', bucket, ['0', '1'])
         return settings
 
+
+def _receiver_diagnostic_option(config, option, default):
+    """Prefer production names while accepting legacy settings."""
+    return config.get(
+        "receiver_" + option,
+        config.get("phase_c_" + option, default),
+    )
+
+
 class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
     """Decode selected transmitters and add reception summaries to archive events."""
 
@@ -538,23 +547,20 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
         receiver = user.rtldavis_receiver.Receiver(
             self.frequency, [i for i in range(8) if self.transmitters & (1 << i)], self.ppm)
         self._radio = user.rtldavis_receiver.Radio(receiver, self.device, self.gain)
-        self._phase_c_diagnostics = None
-        self._phase_c_path = None
-        self._phase_c_max_files = 100
-        if tobool(stn_dict.get("phase_c_diagnostics_enabled", False)):
-            from user.rtldavis_phase_c_diagnostics import PhaseCDiagnostics
-            self._phase_c_diagnostics = PhaseCDiagnostics(
-                before_seconds=float(stn_dict.get("phase_c_before_seconds", 180)),
-                after_seconds=float(stn_dict.get("phase_c_after_seconds", 60)),
-                max_events=int(stn_dict.get("phase_c_max_events", 20000)),
-                max_pending=int(stn_dict.get("phase_c_max_pending", 8)),
-                sample_summary_seconds=float(stn_dict.get(
-                    "phase_c_sample_summary_seconds", 1)))
-            self._phase_c_path = stn_dict.get(
-                "phase_c_diagnostics_path", "/data/phase-c-diagnostics")
-            self._phase_c_max_files = max(1, int(stn_dict.get(
-                "phase_c_max_files", 100)))
-            receiver.phase_c_diagnostics = self._phase_c_diagnostics
+        self._receiver_diagnostics = None
+        self._receiver_path = None
+        self._receiver_max_files = 100
+        if tobool(_receiver_diagnostic_option(stn_dict, "diagnostics_enabled", False)):
+            from user.rtldavis_receiver_diagnostics import ReceiverDiagnostics
+            self._receiver_diagnostics = ReceiverDiagnostics(
+                before_seconds=float(_receiver_diagnostic_option(stn_dict, "before_seconds", 180)),
+                after_seconds=float(_receiver_diagnostic_option(stn_dict, "after_seconds", 60)),
+                max_events=int(_receiver_diagnostic_option(stn_dict, "max_events", 20000)),
+                max_pending=int(_receiver_diagnostic_option(stn_dict, "max_pending", 8)),
+                sample_summary_seconds=float(_receiver_diagnostic_option(stn_dict, "sample_summary_seconds", 1)))
+            self._receiver_path = _receiver_diagnostic_option(stn_dict, "diagnostics_path", "/data/phase-c-diagnostics")
+            self._receiver_max_files = max(1, int(_receiver_diagnostic_option(stn_dict, "max_files", 100)))
+            receiver.receiver_diagnostics = self._receiver_diagnostics
         self._diagnostic_storage_max_bytes = max(
             0, int(stn_dict.get(
                 'diagnostic_storage_max_bytes', 50 * 1024 * 1024)))
@@ -563,8 +569,8 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
         self._diagnostic_write_retry_seconds = max(
             1, int(stn_dict.get('diagnostic_write_retry_seconds', 30)))
         self._diagnostic_cleanup_next = 0.0
-        self._phase_c_retry_at = 0.0
-        self._phase_c_write_failures = 0
+        self._receiver_retry_at = 0.0
+        self._receiver_write_failures = 0
 
         self._diagnostic_storage_groups = []
 
@@ -576,11 +582,11 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
             self._gust_diagnostics.retention_callback = (
                 self._prune_diagnostic_storage)
 
-        if self._phase_c_diagnostics is not None:
+        if self._receiver_diagnostics is not None:
             self._diagnostic_storage_groups.append((
-                self._phase_c_path,
-                'phase_c',
-                self._phase_c_max_files))
+                self._receiver_path,
+                'receiver',
+                self._receiver_max_files))
 
         # Clean existing captures before starting the radio.
         self._maybe_prune_diagnostic_storage()
@@ -781,11 +787,11 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
             except Exception:
                 log.exception("Gust diagnostic shutdown flush failed")
             try:
-                if self._phase_c_diagnostics is not None:
-                    self._phase_c_diagnostics.finalize()
-                    self._maybe_write_phase_c_captures(shutdown=True)
+                if self._receiver_diagnostics is not None:
+                    self._receiver_diagnostics.finalize()
+                    self._maybe_write_receiver_captures(shutdown=True)
             except Exception:
-                log.exception("Phase C diagnostic shutdown flush failed")
+                log.exception("Receiver diagnostic shutdown flush failed")
 
     @property
     def hardware_name(self):
@@ -842,12 +848,12 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
             sources.append(('demodulator', demodulator.diagnostic_counts))
         if self._frame_diagnostics is not None:
             sources.append(('frame', self._frame_diagnostics.counts))
-        phase = getattr(self, "_phase_c_diagnostics", None)
-        if phase is not None:
-            sources.append(("phase_c_storage", {
-                "dropped_captures": phase.dropped_captures,
+        diagnostics = getattr(self, "_receiver_diagnostics", None)
+        if diagnostics is not None:
+            sources.append(("receiver_storage", {
+                "dropped_captures": diagnostics.dropped_captures,
                 "write_failures": getattr(
-                    self, "_phase_c_write_failures", 0),
+                    self, "_receiver_write_failures", 0),
             }))
         gust = getattr(self, "_gust_diagnostics", None)
         if gust is not None:
@@ -898,26 +904,26 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
 
         self._prune_diagnostic_storage()
 
-    def _maybe_write_phase_c_captures(self, shutdown=False):
-        """Persist completed Phase C captures on the WeeWX loop thread."""
-        if self._phase_c_diagnostics is None:
+    def _maybe_write_receiver_captures(self, shutdown=False):
+        """Persist completed receiver captures on the WeeWX loop thread."""
+        if self._receiver_diagnostics is None:
             return
-        if not shutdown and time.monotonic() < self._phase_c_retry_at:
+        if not shutdown and time.monotonic() < self._receiver_retry_at:
             return
         try:
-            from user.rtldavis_phase_c_diagnostics import persist_captures
-            for path in persist_captures(self._phase_c_diagnostics,
-                                         self._phase_c_path,
-                                         max_files=self._phase_c_max_files,
+            from user.rtldavis_receiver_diagnostics import persist_captures
+            for path in persist_captures(self._receiver_diagnostics,
+                                         self._receiver_path,
+                                         max_files=self._receiver_max_files,
                                          retention_callback=self._prune_diagnostic_storage,
                                          max_captures=None if shutdown else 1):
-                log.info("Phase C capture saved: %s", path)
+                log.info("Receiver capture saved: %s", path)
         except Exception:
-            self._phase_c_write_failures = (
-                getattr(self, "_phase_c_write_failures", 0) + 1)
-            self._phase_c_retry_at = (
+            self._receiver_write_failures = (
+                getattr(self, "_receiver_write_failures", 0) + 1)
+            self._receiver_retry_at = (
                 time.monotonic() + self._diagnostic_write_retry_seconds)
-            log.exception("Phase C capture persistence failed")
+            log.exception("Receiver capture persistence failed")
 
     def genLoopPackets(self):
         """Yield observations as frames arrive. Without reception, wait.
@@ -940,7 +946,7 @@ class RtldavisDriver(weewx.drivers.AbstractDevice, weewx.engine.StdService):
         while True:
             self._maybe_log_diagnostic_summary()
             self._maybe_log_wind_summary()
-            self._maybe_write_phase_c_captures()
+            self._maybe_write_receiver_captures()
             self._maybe_prune_diagnostic_storage()
             if self._radio.failure is not None:
                 raise weewx.WeeWxIOError("receiver failed: %s" % self._radio.failure)

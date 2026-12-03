@@ -15,9 +15,9 @@ USER root
 
 # Python-only RTL-Davis continuation (no Go receiver process).
 ARG RTL_DAVIS_REF=v0.23.0
-ARG RTL_DAVIS_RELEASE=v0.23.0-prod.1
+ARG RTL_DAVIS_RELEASE=v0.23.0-prod.2
 ARG RTL_DAVIS_REPOSITORY=cdavis289/weewx-rtldavis-py
-ARG RTL_DAVIS_COMMIT=4b3707fe8ff2cba0bc663311941f21980c8e853f
+ARG RTL_DAVIS_COMMIT=8551558dfdd5420c3d3fc41c54a0ea66b4926b7a
 
 LABEL io.github.rtldavis.repository="${RTL_DAVIS_REPOSITORY}" \
       io.github.rtldavis.release="${RTL_DAVIS_RELEASE}" \
@@ -51,7 +51,7 @@ COPY test-assets/rtldavis/rtldavis.py \
      test-assets/rtldavis/rtldavis_dsp.py \
      test-assets/rtldavis/rtldavis_gust_diagnostics.py \
      test-assets/rtldavis/rtldavis_frame_diagnostics.py \
-     test-assets/rtldavis/rtldavis_phase_c_diagnostics.py \
+     test-assets/rtldavis/rtldavis_receiver_diagnostics.py \
      test-assets/rtldavis/rtldavis_diagnostic_storage.py \
      test-assets/rtldavis/rtldavis_wind_validation.py \
      /opt/weewx-extensions/weewx-rtldavis/
