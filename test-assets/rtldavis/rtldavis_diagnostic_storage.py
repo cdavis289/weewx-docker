@@ -9,14 +9,17 @@ import stat
 DEFAULT_MAX_BYTES = 50 * 1024 * 1024
 
 CAPTURE_PATTERNS = {
-    "phase_c": re.compile(
-        r"phase-c-\d{8}T\d{6}Z-[0-9a-f]{12,32}\.json"
+    "receiver": re.compile(
+        r"(?:receiver|phase-c)-\d{8}T\d{6}Z-[0-9a-f]{12,32}\.json"
     ),
     "gust": re.compile(
         r"gust-\d{8}T\d{12}Z-(?:\d{6,}|[0-9a-f]{32})\.json"
     ),
 }
 
+
+# Legacy storage-kind compatibility.
+CAPTURE_PATTERNS["phase_c"] = CAPTURE_PATTERNS["receiver"]
 
 @dataclass(frozen=True)
 class CaptureFile:

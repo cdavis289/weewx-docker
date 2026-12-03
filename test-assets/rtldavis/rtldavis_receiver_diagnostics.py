@@ -1,4 +1,4 @@
-"""Passive, bounded Phase C receiver event capture.
+"""Passive, bounded receiver event capture.
 
 The producer thread only appends small records in memory. Completed captures
 are drained by a consumer (the WeeWX loop), which owns persistence.
@@ -8,7 +8,7 @@ import threading
 import time
 
 
-class PhaseCDiagnostics:
+class ReceiverDiagnostics:
     def __init__(self, before_seconds=60, after_seconds=60,
                  max_events=4096, max_pending=8, clock=None,
                  sample_summary_seconds=0):
@@ -162,7 +162,7 @@ def observe_hardware_tune(diagnostics, tune, frequency, receiver,
                           reason="hop", clock=None):
     """Time a real hardware tune; preserve its result and any exception.
 
-    Called only when Phase C is enabled. The diagnostic event is in-memory.
+    Called only when receiver diagnostics are enabled. The diagnostic event is in-memory.
     """
     timer = clock or time.monotonic
     started = timer()
@@ -174,7 +174,7 @@ def observe_hardware_tune(diagnostics, tune, frequency, receiver,
         raise
     finally:
         finished = timer()
-        expected = getattr(receiver, "_phase_c_expected_visit", None)
+        expected = getattr(receiver, "_receiver_expected_visit", None)
         diagnostics.observe(
             "hardware_tune", timestamp=finished, reason=reason,
             target_frequency_hz=frequency,
@@ -191,7 +191,7 @@ def observe_sample_processing(diagnostics, feed, data, arrival,
     """Measure sample-block age and feed duration without changing feed semantics.
 
     The USB callback timestamps arrival with time.monotonic(). The radio thread
-    invokes this helper only when Phase C is enabled. No IQ bytes are retained.
+    invokes this helper only when receiver diagnostics are enabled. No IQ bytes are retained.
     """
     timer = clock or time.monotonic
     started = timer()
@@ -219,7 +219,7 @@ def persist_captures(diagnostics, directory, timestamp=None,
     """Persist queued captures on the WeeWX loop thread, then acknowledge.
 
     Failed writes remain queued for retry. Producer never performs disk I/O.
-    Retention only touches files with the exact Phase C capture filename shape.
+    Retention recognizes both legacy and production receiver capture filenames.
     """
     import json
     import os
@@ -238,12 +238,12 @@ def persist_captures(diagnostics, directory, timestamp=None,
         if capture is None:
             break
         destination.mkdir(parents=True, exist_ok=True)
-        name = 'phase-c-%s-%s.json' % (
+        name = 'receiver-%s-%s.json' % (
             time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()), uuid.uuid4().hex)
         target = destination / name
         temp_name = None
         try:
-            fd, temp_name = tempfile.mkstemp(prefix='.phase-c-', suffix='.tmp',
+            fd, temp_name = tempfile.mkstemp(prefix='.receiver-', suffix='.tmp',
                                               dir=str(destination))
             with os.fdopen(fd, 'w', encoding='utf-8') as output:
                 json.dump(capture, output, sort_keys=True, indent=2, allow_nan=False)
@@ -267,7 +267,7 @@ def persist_captures(diagnostics, directory, timestamp=None,
             retention_callback()
         else:
             prune_captures([
-                (destination, "phase_c", limit),
+                (destination, "receiver", limit),
             ])
 
     return paths

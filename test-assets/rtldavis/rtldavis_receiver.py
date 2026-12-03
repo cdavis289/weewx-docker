@@ -195,8 +195,8 @@ class Receiver:
                                   'timing_early_suppressed': 0,
                                   'accepted': 0}
         self._last_accepted_payload = {}
-        self.phase_c_diagnostics = None
-        self._phase_c_expected_visit = None
+        self.receiver_diagnostics = None
+        self._receiver_expected_visit = None
         self._last_frame = None
         self._sync_started = None
         self._sync_loss_started = None
@@ -238,13 +238,13 @@ class Receiver:
         if not self._tunings or self._tunings[-1][1:] != (self.channel, self.frequency):
             self._tunings.append((self._demodulator.sample_count, self.channel, self.frequency))
             del self._tunings[:-8]
-        phase_c = self.phase_c_diagnostics
-        if phase_c is not None:
+        diagnostics = self.receiver_diagnostics
+        if diagnostics is not None:
             before_crc = dict(self._demodulator.diagnostic_counts)
         candidates = self._demodulator.feed(raw, self.shifts)
-        if phase_c is not None:
+        if diagnostics is not None:
             after_crc = self._demodulator.diagnostic_counts
-            phase_c.observe(
+            diagnostics.observe(
                 "demod_candidates", timestamp=end_time,
                 candidate_bursts=len(candidates),
                 crc_failed_attempts=after_crc.get("crc_failed_attempts", 0) - before_crc.get("crc_failed_attempts", 0),
@@ -289,15 +289,15 @@ class Receiver:
             category = ("burst_identical" if previous_payload == candidate.payload
                         else "burst_different")
             self.diagnostic_counts[category] += 1
-            if self.phase_c_diagnostics is not None:
-                self.phase_c_diagnostics.observe(
+            if self.receiver_diagnostics is not None:
+                self.receiver_diagnostics.observe(
                     "candidate_rejected", timestamp=now,
                     reason=category, transmitter=transmitter + 1,
                     rf_channel=channel, tuned_frequency_hz=frequency,
                     frequency_error_hz=candidate.frequency_error)
             log.debug("ignoring second decode of a burst: %s", candidate.payload.hex())
             return None
-        # Phase C: do not let an implausibly early, CRC-valid candidate
+        # Early arrival guard: do not let an implausibly early, CRC-valid candidate
         # re-anchor the schedule or contaminate frequency learning.
         # Search/reacquisition is deliberately exempt from this guard.
         if not self._syncing and transmitter in self.index:
@@ -312,8 +312,8 @@ class Receiver:
                     expected += period
                 if now < expected - 0.300:
                     self.diagnostic_counts["timing_early_suppressed"] += 1
-                    if self.phase_c_diagnostics is not None:
-                        self.phase_c_diagnostics.observe(
+                    if self.receiver_diagnostics is not None:
+                        self.receiver_diagnostics.observe(
                             "candidate_rejected", timestamp=now,
                             reason="timing_early_suppressed",
                             transmitter=transmitter + 1,
@@ -333,8 +333,8 @@ class Receiver:
         # Another station's transmitter may be off by a different amount, and
         # its frames would keep the search from moving on.
         if transmitter not in self.index:
-            if self.phase_c_diagnostics is not None:
-                self.phase_c_diagnostics.observe(
+            if self.receiver_diagnostics is not None:
+                self.receiver_diagnostics.observe(
                     "candidate_rejected", timestamp=now,
                     reason="unconfigured_transmitter",
                     transmitter=transmitter + 1, rf_channel=channel,
@@ -348,8 +348,8 @@ class Receiver:
         i = self.index[transmitter]
         self.counts[i] += 1
         self.diagnostic_counts["accepted"] += 1
-        if self.phase_c_diagnostics is not None:
-            self.phase_c_diagnostics.observe(
+        if self.receiver_diagnostics is not None:
+            self.receiver_diagnostics.observe(
                 "candidate_accepted", timestamp=now,
                 transmitter=transmitter + 1, rf_channel=channel,
                 tuned_frequency_hz=frequency,
@@ -462,8 +462,8 @@ class Receiver:
 
     def _record_sync_event(self, name, now, **fields):
         """Record synchronization telemetry independently of A/B."""
-        if self.phase_c_diagnostics is not None:
-            self.phase_c_diagnostics.observe(
+        if self.receiver_diagnostics is not None:
+            self.receiver_diagnostics.observe(
                 name, timestamp=now, **fields)
 
         if name != "missed_frame_streak":
@@ -519,9 +519,9 @@ class Receiver:
         self._next = i
         self._tune(hop, transmitter)
         self._deadline = visit + RECEIVE_WINDOW
-        if self.phase_c_diagnostics is not None:
-            self._phase_c_expected_visit = visit
-            self.phase_c_diagnostics.observe(
+        if self.receiver_diagnostics is not None:
+            self._receiver_expected_visit = visit
+            self.receiver_diagnostics.observe(
                 "hop_scheduled", timestamp=now,
                 transmitter=transmitter + 1,
                 rf_channel=self.channel,
@@ -551,8 +551,8 @@ class Receiver:
                         empty_periods=self._empty_periods,
                         frequency_offset_hz=round(self.offset, 1))
                     self.diagnostic_counts['sync_losses'] += 1
-                    if self.phase_c_diagnostics is not None:
-                        self.phase_c_diagnostics.trigger(
+                    if self.receiver_diagnostics is not None:
+                        self.receiver_diagnostics.trigger(
                             'frequency_lock_lost', empty_periods=self._empty_periods,
                             frequency_offset_hz=round(self.offset, 1))
                     self._sync_loss_started = now
@@ -586,8 +586,8 @@ class Receiver:
             self.diagnostic_counts["sync_losses"] += 1
             self._sync_loss_started = now
             self._sync_reason = "consecutive_missed_frames"
-            if self.phase_c_diagnostics is not None:
-                self.phase_c_diagnostics.trigger(
+            if self.receiver_diagnostics is not None:
+                self.receiver_diagnostics.trigger(
                     "consecutive_missed_frames", transmitter=transmitter + 1,
                     missed_frames=self._missed[i],
                     tuned_frequency_hz=self.frequency,
@@ -944,11 +944,11 @@ class Radio(threading.Thread):
             dongle.configure(self.gain)
             self.receiver.start(time.monotonic())
             tuned = self.receiver.frequency
-            if self.receiver.phase_c_diagnostics is None:
+            if self.receiver.receiver_diagnostics is None:
                 dongle.tune(tuned)
             else:
-                from user.rtldavis_phase_c_diagnostics import observe_hardware_tune
-                observe_hardware_tune(self.receiver.phase_c_diagnostics, dongle.tune,
+                from user.rtldavis_receiver_diagnostics import observe_hardware_tune
+                observe_hardware_tune(self.receiver.receiver_diagnostics, dongle.tune,
                                       tuned, self.receiver, reason="initial")
             stream_started = False
             while True:
@@ -968,12 +968,12 @@ class Radio(threading.Thread):
                             data, arrival = blocks.get(timeout=1)
                         except queue.Empty:
                             continue
-                        if self.receiver.phase_c_diagnostics is None:
+                        if self.receiver.receiver_diagnostics is None:
                             frames = self.receiver.feed(data, arrival)
                         else:
-                            from user.rtldavis_phase_c_diagnostics import observe_sample_processing
+                            from user.rtldavis_receiver_diagnostics import observe_sample_processing
                             frames = observe_sample_processing(
-                                self.receiver.phase_c_diagnostics,
+                                self.receiver.receiver_diagnostics,
                                 self.receiver.feed, data, arrival,
                                 queue_depth=blocks.qsize())
                         for frame in frames:
@@ -981,12 +981,12 @@ class Radio(threading.Thread):
                         if self.receiver.frequency != tuned:
                             tuned = self.receiver.frequency
                             try:
-                                if self.receiver.phase_c_diagnostics is None:
+                                if self.receiver.receiver_diagnostics is None:
                                     dongle.tune(tuned)
                                 else:
-                                    from user.rtldavis_phase_c_diagnostics import observe_hardware_tune
+                                    from user.rtldavis_receiver_diagnostics import observe_hardware_tune
                                     observe_hardware_tune(
-                                        self.receiver.phase_c_diagnostics, dongle.tune,
+                                        self.receiver.receiver_diagnostics, dongle.tune,
                                         tuned, self.receiver, reason="hop")
                             except OSError as e:
                                 self.diagnostic_counts['usb_tune_errors'] += 1
