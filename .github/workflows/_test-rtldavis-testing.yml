@@ -34,6 +34,7 @@ jobs:
           python3 -W error::ResourceWarning tools/test-rtldavis-experiment-collection.py
           python3 -W error::ResourceWarning tools/test-rtldavis-experiment-evidence.py
           python3 -W error::ResourceWarning tools/test-rtldavis-experiment-orchestration.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-wind-schema-migration.py
           python3 tools/validate-rtldavis.py
 
       - name: Log in to GHCR
