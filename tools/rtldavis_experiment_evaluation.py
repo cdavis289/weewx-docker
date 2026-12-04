@@ -40,8 +40,11 @@ def check(name, value, threshold, minimum=True, sufficient=True, evidence=False)
 
 def verdict(checks):
     """Failures dominate missing evidence, then warnings and passes."""
-    return max((item["status"] for item in checks), key=STATUSES.index,
-               default="INSUFFICIENT DATA")
+    return max(
+        (item["status"] for item in checks),
+        key=STATUSES.index,
+        default="INSUFFICIENT DATA",
+    )
 
 
 def section(checks):
@@ -67,17 +70,56 @@ def archive_checks(report, policy):
     paired = rx["matched"]
     rx_coverage = percentage(paired["count"], expected)
     matched_coverage = percentage(matched, expected)
-    enough = matched >= minimum and matched_coverage is not None and matched_coverage >= completeness
-    rx_enough = enough and rx_coverage is not None and rx_coverage >= completeness and paired["count"] >= minimum
-    return section([
-        check("matched_archive_intervals", matched, minimum, evidence=True),
-        check("baseline_archive_coverage_percent", percentage(coverage["baseline_records"], expected), completeness, sufficient=matched >= minimum),
-        check("candidate_archive_coverage_percent", percentage(coverage["candidate_records"], expected), completeness, sufficient=matched >= minimum),
-        check("matched_archive_coverage_percent", matched_coverage, completeness, sufficient=matched >= minimum),
-        check("paired_rx_coverage_percent", rx_coverage, completeness, evidence=True),
-        check("candidate_matched_mean_rx_percent", paired["candidate_mean"], policy["min_candidate_rx_percent"], sufficient=rx_enough),
-        check("matched_rx_regression_pp", -paired["bias"] if number(paired["bias"]) else None, policy["max_rx_regression_pp"], minimum=False, sufficient=rx_enough),
-    ])
+    enough = (
+        matched >= minimum
+        and matched_coverage is not None
+        and matched_coverage >= completeness
+    )
+    rx_enough = (
+        enough
+        and rx_coverage is not None
+        and rx_coverage >= completeness
+        and paired["count"] >= minimum
+    )
+    return section(
+        [
+            check("matched_archive_intervals", matched, minimum, evidence=True),
+            check(
+                "baseline_archive_coverage_percent",
+                percentage(coverage["baseline_records"], expected),
+                completeness,
+                sufficient=matched >= minimum,
+            ),
+            check(
+                "candidate_archive_coverage_percent",
+                percentage(coverage["candidate_records"], expected),
+                completeness,
+                sufficient=matched >= minimum,
+            ),
+            check(
+                "matched_archive_coverage_percent",
+                matched_coverage,
+                completeness,
+                sufficient=matched >= minimum,
+            ),
+            check(
+                "paired_rx_coverage_percent", rx_coverage, completeness, evidence=True
+            ),
+            check(
+                "candidate_matched_mean_rx_percent",
+                paired["candidate_mean"],
+                policy["min_candidate_rx_percent"],
+                sufficient=rx_enough,
+            ),
+            check(
+                "matched_rx_regression_pp",
+                -paired["bias"] if number(paired["bias"]) else None,
+                policy["max_rx_regression_pp"],
+                minimum=False,
+                sufficient=rx_enough,
+            ),
+        ]
+    )
 
 
 def counter_evidence(log, group, counters, min_coverage):
@@ -89,13 +131,21 @@ def counter_evidence(log, group, counters, min_coverage):
     observations = item.get("counter_observations", {})
     negatives = item.get("invalid_negative_deltas", {})
     values = [totals.get(key) for key in counters]
-    observed = sum(value for value in values if number(value)) if any(number(value) for value in values) else None
+    observed = (
+        sum(value for value in values if number(value))
+        if any(number(value) for value in values)
+        else None
+    )
     complete = (
         summaries > 0
         and number(coverage)
         and coverage >= min_coverage
-        and all(number(totals.get(key)) and observations.get(key) == summaries
-                and not negatives.get(key) for key in counters)
+        and all(
+            number(totals.get(key))
+            and observations.get(key) == summaries
+            and not negatives.get(key)
+            for key in counters
+        )
         and not log.get("malformed_lines")
         and not log.get("overlapping_summaries")
         and not log.get("negative_counter_deltas")
@@ -111,22 +161,52 @@ def rf_checks(report, policy):
     rules = (
         ("sync_losses", "max_sync_losses", (("receiver", ("sync_losses",)),)),
         ("usb_errors", "max_usb_errors", (("radio", USB_COUNTERS),)),
-        ("capture_write_failures", "max_capture_write_failures",
-         (("receiver_storage", ("write_failures",)), ("gust_storage", ("write_failures",)))),
-        ("dropped_captures", "max_dropped_captures",
-         (("receiver_storage", ("dropped_captures",)), ("gust_storage", ("dropped_captures",)))),
+        (
+            "capture_write_failures",
+            "max_capture_write_failures",
+            (
+                ("receiver_storage", ("write_failures",)),
+                ("gust_storage", ("write_failures",)),
+            ),
+        ),
+        (
+            "dropped_captures",
+            "max_dropped_captures",
+            (
+                ("receiver_storage", ("dropped_captures",)),
+                ("gust_storage", ("dropped_captures",)),
+            ),
+        ),
     )
     for role in ("baseline", "candidate"):
         log = rf.get(role, {}).get("log", {})
         for group in ("receiver", "radio", "receiver_storage", "gust_storage"):
-            coverage = log.get("groups", {}).get(group, {}).get("nominal_coverage_percent")
-            checks.append(check(f"{role}_{group}_nominal_coverage_percent", coverage, minimum, evidence=True))
+            coverage = (
+                log.get("groups", {}).get(group, {}).get("nominal_coverage_percent")
+            )
+            checks.append(
+                check(
+                    f"{role}_{group}_nominal_coverage_percent",
+                    coverage,
+                    minimum,
+                    evidence=True,
+                )
+            )
         for name, threshold, sources in rules:
-            evidence = [counter_evidence(log, group, counters, minimum) for group, counters in sources]
+            evidence = [
+                counter_evidence(log, group, counters, minimum)
+                for group, counters in sources
+            ]
             values = [value for value, _ in evidence if value is not None]
             total = sum(values) if values else None
             complete = all(valid for _, valid in evidence)
-            item = check(f"{role}_{name}", total, policy[threshold], minimum=False, sufficient=complete)
+            item = check(
+                f"{role}_{name}",
+                total,
+                policy[threshold],
+                minimum=False,
+                sufficient=complete,
+            )
             if role == "baseline" and item["status"] == "FAIL":
                 item["status"] = "WARNING"
             checks.append(item)
@@ -141,12 +221,35 @@ def wind_checks(report, policy):
     corrected = pairs.get("corrected", {})
     count = raw.get("count")
     peak = wind.get("unique_qualified_aligned_peak_mph")
-    count_check = check("unique_qualified_iss_reports", count, policy["min_unique_iss_reports"], evidence=True)
-    peak_check = check("qualified_aligned_receiver_peak_mph", peak, policy["min_aligned_receiver_peak_mph"], evidence=True)
+    count_check = check(
+        "unique_qualified_iss_reports",
+        count,
+        policy["min_unique_iss_reports"],
+        evidence=True,
+    )
+    peak_check = check(
+        "qualified_aligned_receiver_peak_mph",
+        peak,
+        policy["min_aligned_receiver_peak_mph"],
+        evidence=True,
+    )
     a, b = raw.get("mae"), corrected.get("mae")
-    improvement = 100 * (a - b) / a if number(a) and a > 0 and number(b) and b >= 0 and count == corrected.get("count") else None
+    improvement = (
+        100 * (a - b) / a
+        if number(a)
+        and a > 0
+        and number(b)
+        and b >= 0
+        and count == corrected.get("count")
+        else None
+    )
     sufficient = count_check["status"] == peak_check["status"] == "PASS"
-    metric = check("calibration_mae_improvement_percent", improvement, policy["min_calibration_mae_improvement_percent"], sufficient=sufficient)
+    metric = check(
+        "calibration_mae_improvement_percent",
+        improvement,
+        policy["min_calibration_mae_improvement_percent"],
+        sufficient=sufficient,
+    )
     if not sufficient:
         metric["status"] = "INSUFFICIENT DATA"
     return section([count_check, peak_check, metric])

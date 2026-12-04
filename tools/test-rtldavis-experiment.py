@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import unittest
 
+# Third-Party Libraries
 from rtldavis_experiment_config import validate_experiment
 from rtldavis_experiment_evaluation import evaluate
 
@@ -27,10 +28,16 @@ def report():
     groups = {}
     for group, counters in (
         ("receiver", ("sync_losses",)),
-        ("radio", (
-            "usb_dropped_blocks", "usb_zero_blocks", "usb_stream_restarts",
-            "usb_reconnections", "usb_tune_errors",
-        )),
+        (
+            "radio",
+            (
+                "usb_dropped_blocks",
+                "usb_zero_blocks",
+                "usb_stream_restarts",
+                "usb_reconnections",
+                "usb_tune_errors",
+            ),
+        ),
         ("receiver_storage", ("write_failures", "dropped_captures")),
         ("gust_storage", ("write_failures", "dropped_captures")),
     ):
@@ -43,23 +50,33 @@ def report():
         }
     return {
         "coverage": {
-            "expected": 288, "matched": 288,
-            "baseline_records": 288, "candidate_records": 288,
+            "expected": 288,
+            "matched": 288,
+            "baseline_records": 288,
+            "candidate_records": 288,
         },
-        "observations": {"rxCheckPercent": {"matched": {
-            "count": 288, "candidate_mean": 99.8, "bias": -0.1,
-        }}},
+        "observations": {
+            "rxCheckPercent": {
+                "matched": {
+                    "count": 288,
+                    "candidate_mean": 99.8,
+                    "bias": -0.1,
+                }
+            }
+        },
         "rf_diagnostics": {
             role: {"log": {"groups": deepcopy(groups)}}
             for role in ("baseline", "candidate")
         },
-        "wind_validation": {"candidate": {
-            "unique_qualified_aligned_peak_mph": 30,
-            "unique_qualified_iss_reports": {
-                "raw": {"count": 200, "mae": 1.2},
-                "corrected": {"count": 200, "mae": 0.5},
-            },
-        }},
+        "wind_validation": {
+            "candidate": {
+                "unique_qualified_aligned_peak_mph": 30,
+                "unique_qualified_iss_reports": {
+                    "raw": {"count": 200, "mae": 1.2},
+                    "corrected": {"count": 200, "mae": 0.5},
+                },
+            }
+        },
     }
 
 
@@ -123,6 +140,7 @@ class EvaluationTests(unittest.TestCase):
     """Verify the distinction between observed failures and missing evidence."""
 
     def setUp(self):
+        """Initialize the default experiment acceptance policy."""
         self.policy = validate_experiment(configuration())
 
     def test_pass(self):
@@ -181,10 +199,14 @@ class EvaluationTests(unittest.TestCase):
 
     def test_crossover_summary(self):
         """Report equally weighted phase biases without hiding missing values."""
+
         def phase(bias):
-            return {"comparison": {"observations": {"rxCheckPercent": {
-                "matched": {"bias": bias}
-            }}}}
+            return {
+                "comparison": {
+                    "observations": {"rxCheckPercent": {"matched": {"bias": bias}}}
+                }
+            }
+
         result = RUNNER["crossover_summary"]([phase(-0.2), phase(0.4)])
         self.assertAlmostEqual(result["equal_weight_rx_bias_pp"], 0.1)
         self.assertAlmostEqual(result["phase_difference_pp"], 0.6)
@@ -228,7 +250,9 @@ class RunnerTests(unittest.TestCase):
                 originals[path] = path.read_bytes()
             result = RUNNER["run_experiment"](config, root)
             self.assertEqual(result["status"], "INSUFFICIENT DATA")
-            self.assertEqual(result["phases"][0]["comparison"]["coverage"]["matched"], 2)
+            self.assertEqual(
+                result["phases"][0]["comparison"]["coverage"]["matched"], 2
+            )
             self.assertEqual(result["experiment"], config)
             for path, contents in originals.items():
                 self.assertEqual(path.read_bytes(), contents)

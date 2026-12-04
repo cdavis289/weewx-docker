@@ -69,11 +69,7 @@ def thresholds(overrides):
     object_keys(overrides, (), DEFAULT_THRESHOLDS)
     result = {**DEFAULT_THRESHOLDS, **overrides}
     for name, value in result.items():
-        if (
-            type(value) not in (int, float)
-            or not math.isfinite(value)
-            or value < 0
-        ):
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
             raise ValueError(f"Invalid threshold: {name}")
         if name in COUNT_THRESHOLDS and type(value) is not int:
             raise ValueError(f"{name} must be an integer")
@@ -159,5 +155,7 @@ def validate_experiment(config):
                     raise ValueError("Crossover phases must exchange SDR assignments")
                 for key in ("driver_revision", "image_digest"):
                     if phase[role][key] != first[role][key]:
-                        raise ValueError("Crossover software identities must remain fixed")
+                        raise ValueError(
+                            "Crossover software identities must remain fixed"
+                        )
     return policy

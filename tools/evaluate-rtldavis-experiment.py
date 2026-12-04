@@ -10,6 +10,7 @@ import runpy
 import sqlite3
 import statistics
 
+# Third-Party Libraries
 from rtldavis_experiment_config import timestamp, validate_experiment
 from rtldavis_experiment_evaluation import evaluate, verdict
 
@@ -80,12 +81,14 @@ def run_experiment(config, root):
             input_path(root, candidate, "data_dir"),
         )
         assessment = evaluate(report, policy)
-        phases.append({
-            "id": phase["id"],
-            "status": assessment["status"],
-            "evaluation": assessment,
-            "comparison": report,
-        })
+        phases.append(
+            {
+                "id": phase["id"],
+                "status": assessment["status"],
+                "evaluation": assessment,
+                "comparison": report,
+            }
+        )
     result = {
         "schema_version": 1,
         "experiment": config,
