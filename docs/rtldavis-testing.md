@@ -338,6 +338,87 @@ For meaningful comparisons:
 A second test phase with the SDR assignments exchanged can help
 distinguish receiver hardware differences from driver behavior.
 
+## Comparing receiver archives ##
+
+Use the standard-library comparison utility on the host. It opens
+existing SQLite archives in read-only mode and does not require
+access to either SDR or a container restart.
+
+From the repository root, substitute your archive paths:
+
+```bash
+python3 tools/compare-rtldavis.py \
+  --baseline /path/to/production.sdb \
+  --candidate testing-data/archive/weewx-test.sdb \
+  --start "2026-12-03T13:05:18-08:00" \
+  --end "2026-12-03T22:25:00-08:00" \
+  --json comparison.json \
+  --csv comparison.csv
+```
+
+Use explicit UTC offsets for fixed experiment boundaries. Select
+the actual candidate startup time or a later stable test boundary.
+Archive timestamps represent the end of each interval. The tool
+includes only intervals fully contained in the requested window.
+The default archive interval is five minutes; use the interval
+option when both archives use a different fixed interval.
+
+Alternatively, use a rolling window ending at the earlier of
+the two latest archive timestamps:
+
+```bash
+python3 tools/compare-rtldavis.py \
+  --baseline /path/to/production.sdb \
+  --candidate testing-data/archive/weewx-test.sdb \
+  --hours 24
+```
+
+A rolling window can include earlier driver runs or periods before
+a receiver started. Use fixed boundaries for formal evaluations.
+
+The console and JSON reports contain:
+
+- Expected, present, matched and missing archive intervals.
+- Receiver coverage count, mean, extrema, median and percentiles.
+- Receiver comparison counts using a tolerance of 0.000001
+  percentage points.
+- Matched observation count, mean bias, mean absolute error
+  and maximum absolute difference.
+- Per-archive observation availability and NULL counts in JSON.
+
+Supported weather observations are normalized to US units,
+including conversions from WeeWX METRIC and METRICWX records.
+Wind direction differences use the shortest signed angular
+distance. Linear means and percentiles of absolute bearings
+are omitted. Bias is always candidate minus baseline.
+Receiver differences are percentage points, not relative percent.
+
+Missing records, NULL observations and unsupported columns are
+distinct. A missing value is never replaced with zero. The
+individual archive statistics can include unmatched records;
+paired statistics use only matched non-NULL observations.
+
+JSON contains the comparison window, database paths, coverage
+counts and observation statistics. CSV contains observation
+summary rows, not individual archive records. Both optional
+exports refuse to overwrite an existing file. Each archive
+is read independently; the tool does not create a simultaneous
+snapshot of two live databases. For exact repeatability, use
+fixed boundaries and archives whose records are no longer changing.
+
+The comparison tool does not infer which driver produced each
+record. Record driver commits, SDR assignments, image digests
+and any restarts separately. Standard wind gust agreement does
+not establish the accuracy of extended ISS gust observations.
+Diagnostic capture and extended wind analysis are outside the
+scope of this initial comparison utility.
+
+Run the offline regression tests with:
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-comparison.py
+```
+
 ## Upgrading ##
 
 Stop only the testing container before upgrading.
