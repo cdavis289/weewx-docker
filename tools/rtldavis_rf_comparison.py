@@ -51,6 +51,10 @@ def analyze_log(path, start, end):
         "queue_reports": 0,
         "health_reports": 0,
         "health_states": {},
+        "window_seconds": end - start,
+        "missing_standard_groups": ["receiver", "radio", "demodulator", "frame", "receiver_storage", "gust_storage"],
+        "accepted_frame_ratio_percent": None,
+        "paired_receiver_summaries": 0,
     }
     if path is None:
         return report
@@ -107,18 +111,23 @@ def analyze_log(path, start, end):
             except (ValueError, SyntaxError, IndexError, OverflowError):
                 report["malformed_lines"] += 1
     previous_end = {}
+    paired_accepted = 0
+    paired_missed = 0
     for (group, timestamp), (interval, counters) in sorted(summaries.items()):
         # A small timing tolerance avoids dropping adjacent nominal summaries
         # due to scheduling and log delivery jitter.
         if timestamp - interval < previous_end.get(group, start) - 2:
             report["overlapping_summaries"] += 1
             continue
+        prior = previous_end.get(group)
         previous_end[group] = timestamp
         item = report["groups"].setdefault(
             group,
             {
                 "summaries": 0,
                 "nominal_seconds": 0,
+                "nominal_coverage_percent": None,
+                "largest_summary_gap_seconds": None,
                 "first_end_utc": None,
                 "last_end_utc": None,
                 "counter_totals": {},
@@ -132,6 +141,17 @@ def analyze_log(path, start, end):
         item["last_end_utc"] = time_text
         item["summaries"] += 1
         item["nominal_seconds"] += interval
+        if prior is not None:
+            gap = timestamp - prior
+            old = item["largest_summary_gap_seconds"]
+            item["largest_summary_gap_seconds"] = gap if old is None else max(old, gap)
+        if group == "receiver":
+            accepted = counters.get("accepted")
+            missed = counters.get("missed_predictions")
+            if accepted is not None and missed is not None and accepted >= 0 and missed >= 0:
+                paired_accepted += accepted
+                paired_missed += missed
+                report["paired_receiver_summaries"] += 1
         for key, value in counters.items():
             if value < 0:
                 report["negative_counter_deltas"] += 1
@@ -142,6 +162,18 @@ def analyze_log(path, start, end):
             totals[key] = totals.get(key, 0) + value
             counts = item["counter_observations"]
             counts[key] = counts.get(key, 0) + 1
+    for item in report["groups"].values():
+        if end > start:
+            item["nominal_coverage_percent"] = (
+                100 * item["nominal_seconds"] / (end - start)
+            )
+    report["missing_standard_groups"] = [
+        group for group in report["missing_standard_groups"]
+        if group not in report["groups"]
+    ]
+    denominator = paired_accepted + paired_missed
+    if denominator:
+        report["accepted_frame_ratio_percent"] = 100 * paired_accepted / denominator
     report["available"] = bool(
         report["groups"] or report["queue_reports"] or report["health_reports"]
     )
