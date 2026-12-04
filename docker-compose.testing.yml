@@ -6,6 +6,7 @@ services:
     image: ${RTL_DAVIS_TEST_IMAGE:-ghcr.io/cdavis289/weewx-rtldavis-test:develop}
     pull_policy: never
     restart: unless-stopped
+    init: true
     stop_grace_period: 90s
     network_mode: none
     group_add:
