@@ -28,6 +28,7 @@ jobs:
         run: |
           python3 tools/test-rtldavis-updater.py
           python3 tools/test-rtldavis-candidate.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-comparison.py
           python3 tools/validate-rtldavis.py
 
       - name: Log in to GHCR
