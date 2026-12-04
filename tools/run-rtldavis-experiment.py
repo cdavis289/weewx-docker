@@ -33,12 +33,20 @@ def main():
         command = [
             str(tools / "collect-rtldavis-experiment.py"),
             "--preserve-evidence",
-            "--output", str(output / "evidence"),
+            "--output",
+            str(output / "evidence"),
         ]
         for name in (
-            "baseline", "candidate", "baseline_archive", "candidate_archive",
-            "baseline_log", "candidate_log", "experiment_id", "phase_id",
-            "start", "end",
+            "baseline",
+            "candidate",
+            "baseline_archive",
+            "candidate_archive",
+            "baseline_log",
+            "candidate_log",
+            "experiment_id",
+            "phase_id",
+            "start",
+            "end",
         ):
             value = getattr(args, name)
             if value is not None:
@@ -46,11 +54,17 @@ def main():
         with patch.object(sys, "argv", command):
             if collector["main"]() != 0:
                 raise ValueError("Evidence collection failed")
-        with patch.object(sys, "argv", [
-            str(tools / "evaluate-rtldavis-package.py"),
-            "--evidence", str(output / "evidence"),
-            "--output", str(output / "report"),
-        ]):
+        with patch.object(
+            sys,
+            "argv",
+            [
+                str(tools / "evaluate-rtldavis-package.py"),
+                "--evidence",
+                str(output / "evidence"),
+                "--output",
+                str(output / "report"),
+            ],
+        ):
             if evaluator["main"]() != 0:
                 raise ValueError("Package evaluation failed")
         create_manifest(output)

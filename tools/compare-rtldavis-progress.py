@@ -12,7 +12,6 @@ from rtldavis_experiment_manifest import unique_object, verify_manifest
 from rtldavis_experiment_recovery import private_open
 from rtldavis_experiment_snapshot import sha256_file
 
-
 METRICS = (
     "matched_archive_intervals",
     "matched_archive_coverage_percent",
@@ -54,7 +53,10 @@ def load_report(directory):
                 raise ValueError("Duplicate evaluation check")
             checks[check["name"]] = check
     metrics = {name: checks[name] for name in METRICS}
-    if not verify_manifest(root)["valid"] or sha256_file(root / "manifest.json") != digest:
+    if (
+        not verify_manifest(root)["valid"]
+        or sha256_file(root / "manifest.json") != digest
+    ):
         raise ValueError("Report changed while reading")
     return {
         "experiment_id": config["experiment_id"],

@@ -12,8 +12,13 @@ from rtldavis_experiment_manifest import verify_manifest
 from rtldavis_experiment_snapshot import sha256_file
 
 REQUIRED_FILES = {
-    "experiment.json", "provenance.json", "collection.json",
-    "baseline.sdb", "candidate.sdb", "baseline.log", "candidate.log",
+    "experiment.json",
+    "provenance.json",
+    "collection.json",
+    "baseline.sdb",
+    "candidate.sdb",
+    "baseline.log",
+    "candidate.log",
 }
 
 

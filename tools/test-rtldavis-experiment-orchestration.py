@@ -94,8 +94,7 @@ class OrchestrationTests(unittest.TestCase):
             "end": phase["end"],
             "coverage_target_met": False,
             "receivers": {
-                role: {"capture_inventory": {}}
-                for role in ("baseline", "candidate")
+                role: {"capture_inventory": {}} for role in ("baseline", "candidate")
             },
         }
         for filename, data in (
@@ -112,8 +111,10 @@ class OrchestrationTests(unittest.TestCase):
         output = self.root / name
         argv = [
             "evaluate-rtldavis-package.py",
-            "--evidence", str(evidence),
-            "--output", str(output),
+            "--evidence",
+            str(evidence),
+            "--output",
+            str(output),
         ]
         with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
             self.assertEqual(REPORT["main"](), 0)
@@ -137,6 +138,7 @@ class OrchestrationTests(unittest.TestCase):
 
     def test_external_path(self):
         """Reject a manifest-valid config that refers outside saved evidence."""
+
         def change(config):
             config["phases"][0]["baseline"]["archive"] = "../external.sdb"
 
@@ -159,8 +161,10 @@ class OrchestrationTests(unittest.TestCase):
         root = self.package("a")
         argv = [
             "evaluate-rtldavis-package.py",
-            "--evidence", str(root),
-            "--output", str(root / "report"),
+            "--evidence",
+            str(root),
+            "--output",
+            str(root / "report"),
         ]
         with patch.object(sys, "argv", argv):
             self.assertEqual(REPORT["main"](), 1)
@@ -181,9 +185,12 @@ class OrchestrationTests(unittest.TestCase):
         output = self.root / "crossover-report"
         argv = [
             "evaluate-rtldavis-crossover.py",
-            "--phase-a", str(first),
-            "--phase-b", str(second),
-            "--output", str(output),
+            "--phase-a",
+            str(first),
+            "--phase-b",
+            str(second),
+            "--output",
+            str(output),
         ]
         with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
             self.assertEqual(CROSSOVER["main"](), 0)
@@ -211,6 +218,7 @@ class OrchestrationTests(unittest.TestCase):
 
     def test_crossover_software(self):
         """Reject a changed software identity across phases."""
+
         def change(config):
             config["phases"][0]["candidate"]["driver_revision"] = "f" * 40
 
@@ -221,6 +229,7 @@ class OrchestrationTests(unittest.TestCase):
 
     def test_crossover_policy(self):
         """Reject incompatible acceptance thresholds."""
+
         def change(config):
             config["thresholds"]["min_matched_intervals"] = 10
 
@@ -235,8 +244,10 @@ class OrchestrationTests(unittest.TestCase):
         second = self.report(self.package("b", end=20), "report-b")
         result = PROGRESS["compare_progress"]([first, second])
         self.assertEqual(
-            [item["metrics"]["matched_archive_intervals"]["value"]
-             for item in result["reports"]],
+            [
+                item["metrics"]["matched_archive_intervals"]["value"]
+                for item in result["reports"]
+            ],
             [2, 4],
         )
         for paths in ([second, first], [first, first], [first]):
@@ -262,6 +273,7 @@ class OrchestrationTests(unittest.TestCase):
         """Exercise run packaging using a fixture collector and real evaluator."""
         fixture = self.package("fixture")
         output = self.root / "run"
+
         def collect():
             target = Path(sys.argv[sys.argv.index("--output") + 1])
             shutil.copytree(fixture, target)
@@ -275,8 +287,15 @@ class OrchestrationTests(unittest.TestCase):
             return original_run_path(path)
 
         argv = [
-            "run-rtldavis-experiment.py", "--baseline", "a", "--candidate", "b",
-            "--experiment-id", "synthetic-test", "--output", str(output),
+            "run-rtldavis-experiment.py",
+            "--baseline",
+            "a",
+            "--candidate",
+            "b",
+            "--experiment-id",
+            "synthetic-test",
+            "--output",
+            str(output),
         ]
         with (
             patch.object(sys, "argv", argv),

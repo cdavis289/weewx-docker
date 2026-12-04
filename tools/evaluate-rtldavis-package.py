@@ -56,7 +56,14 @@ def main():
         print(summary.getvalue(), end="")
         print("Report package:", output)
         print("Report manifest verification: PASS")
-    except (OSError, ValueError, KeyError, TypeError, OverflowError, sqlite3.Error) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        sqlite3.Error,
+    ) as exc:
         print(f"Package evaluation failed: {exc}", file=sys.stderr)
         return 1
     return 0

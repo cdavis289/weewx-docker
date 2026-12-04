@@ -122,7 +122,14 @@ def main():
         print(summary.getvalue(), end="")
         print("Crossover report:", output)
         print("Report manifest verification: PASS")
-    except (OSError, ValueError, KeyError, TypeError, OverflowError, sqlite3.Error) as exc:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        sqlite3.Error,
+    ) as exc:
         print(f"Crossover evaluation failed: {exc}", file=sys.stderr)
         return 1
     return 0
