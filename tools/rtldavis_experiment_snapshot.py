@@ -1,11 +1,13 @@
 """Preserve consistent SQLite archive snapshots without stopping receivers."""
 
+# Standard Python Libraries
 from contextlib import closing
 import hashlib
 from pathlib import Path
 import sqlite3
 import time
 
+# Third-Party Libraries
 from rtldavis_experiment_archive import archive_latest
 
 
@@ -38,9 +40,7 @@ def snapshot_archive(source, destination, interval_minutes, timeout=30):
     try:
         with (
             closing(
-                sqlite3.connect(
-                    source.as_uri() + "?mode=ro", uri=True, timeout=5
-                )
+                sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=5)
             ) as original,
             closing(sqlite3.connect(destination, timeout=5)) as copy,
         ):

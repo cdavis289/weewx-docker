@@ -1,5 +1,6 @@
 """Retrieve bounded read-only Docker log evidence for an experiment."""
 
+# Standard Python Libraries
 from pathlib import Path
 import re
 import shutil
@@ -7,6 +8,7 @@ import subprocess  # nosec B404 - required for Docker log retrieval
 import tempfile
 import time
 
+# Third-Party Libraries
 from rtldavis_experiment_config import timestamp
 from rtldavis_rf_comparison import log_timestamp
 
@@ -14,8 +16,7 @@ MAX_BYTES = 32 * 1024 * 1024
 MAX_TAIL = 100000
 
 
-def retrieve_logs(container_id, start, end, tail=None, timeout=30,
-                  max_bytes=MAX_BYTES):
+def retrieve_logs(container_id, start, end, tail=None, timeout=30, max_bytes=MAX_BYTES):
     """Return timestamped records and retrieval metadata.
 
     Capture streams separately in temporary files. Bound retained output and
@@ -32,8 +33,11 @@ def retrieve_logs(container_id, start, end, tail=None, timeout=30,
     if docker is None:
         raise ValueError("Docker executable not found")
     command = [
-        str(Path(docker).resolve(strict=True)), "logs", "--timestamps",
-        "--until", end,
+        str(Path(docker).resolve(strict=True)),
+        "logs",
+        "--timestamps",
+        "--until",
+        end,
     ]
     if tail is None:
         command.extend(["--since", start])

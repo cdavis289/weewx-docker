@@ -1,18 +1,24 @@
 """Merge bounded log retrievals and explicitly supplied historical evidence."""
 
+# Standard Python Libraries
 import math
 import os
-import re
 from pathlib import Path
+import re
 import tempfile
 
+# Third-Party Libraries
 from rtldavis_experiment_config import timestamp
 from rtldavis_experiment_logs import MAX_BYTES, retrieve_logs
 from rtldavis_rf_comparison import analyze_log, log_timestamp
 
 GROUPS = (
-    "receiver", "radio", "demodulator", "frame",
-    "receiver_storage", "gust_storage",
+    "receiver",
+    "radio",
+    "demodulator",
+    "frame",
+    "receiver_storage",
+    "gust_storage",
 )
 TAILS = (5000, 25000, 100000)
 
@@ -34,7 +40,8 @@ def private_open(path):
     """Create new owner-only evidence without overwriting existing files."""
     return os.fdopen(
         os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-        "w", encoding="utf-8",
+        "w",
+        encoding="utf-8",
     )
 
 
@@ -48,8 +55,10 @@ def coverage(path, lower, upper, target):
     anomalies = {
         key: report[key]
         for key in (
-            "malformed_lines", "overlapping_summaries",
-            "negative_counter_deltas", "duplicate_summaries",
+            "malformed_lines",
+            "overlapping_summaries",
+            "negative_counter_deltas",
+            "duplicate_summaries",
         )
     }
     return {
@@ -90,8 +99,7 @@ def historical_records(path, lower, upper):
     }
 
 
-def collect_logs(container_id, start, end, destination, historical=None,
-                 target=95.0):
+def collect_logs(container_id, start, end, destination, historical=None, target=95.0):
     """Preserve useful records across non-monotonic retrieval attempts.
 
     Historical inputs are operator-supplied, not authenticated container logs.
@@ -125,12 +133,15 @@ def collect_logs(container_id, start, end, destination, historical=None,
                 for line in ordered:
                     stream.write(line + "\n")
             result = coverage(scratch, lower, upper, target)
-            attempts.append({
-                **metadata,
-                "normalized_duplicates": len(new) - len(normalized),
-                "already_retained_lines": len(normalized) - len(unique),
-                "new_unique_lines": len(unique), "merged": result,
-            })
+            attempts.append(
+                {
+                    **metadata,
+                    "normalized_duplicates": len(new) - len(normalized),
+                    "already_retained_lines": len(normalized) - len(unique),
+                    "new_unique_lines": len(unique),
+                    "merged": result,
+                }
+            )
             return result
 
         new, metadata = retrieve_logs(container_id, start, end)

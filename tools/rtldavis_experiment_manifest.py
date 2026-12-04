@@ -1,11 +1,13 @@
 """Create and verify portable SHA-256 manifests for experiment evidence."""
 
+# Standard Python Libraries
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 
+# Third-Party Libraries
 from rtldavis_experiment_snapshot import sha256_file
 
 MANIFEST_NAME = "manifest.json"
@@ -33,11 +35,17 @@ def evidence_files(directory):
             digest = sha256_file(path)
             after = path.stat()
             if (
-                before.st_dev, before.st_ino, before.st_size,
-                before.st_mtime_ns, before.st_ctime_ns,
+                before.st_dev,
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
             ) != (
-                after.st_dev, after.st_ino, after.st_size,
-                after.st_mtime_ns, after.st_ctime_ns,
+                after.st_dev,
+                after.st_ino,
+                after.st_size,
+                after.st_mtime_ns,
+                after.st_ctime_ns,
             ):
                 raise ValueError(f"Evidence changed while hashing: {relative}")
             files[relative] = {
@@ -63,7 +71,8 @@ def create_manifest(directory):
     encoded = json.dumps(manifest, indent=2, allow_nan=False) + "\n"
     with os.fdopen(
         os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-        "w", encoding="utf-8",
+        "w",
+        encoding="utf-8",
     ) as stream:
         stream.write(encoded)
     return manifest
@@ -114,7 +123,8 @@ def verify_manifest(directory):
     missing = sorted(expected.keys() - actual.keys())
     unexpected = sorted(actual.keys() - expected.keys())
     modified = sorted(
-        name for name in expected.keys() & actual.keys()
+        name
+        for name in expected.keys() & actual.keys()
         if expected[name] != actual[name]
     )
     return {

@@ -25,12 +25,12 @@ from rtldavis_experiment_discovery import (
 from rtldavis_experiment_manifest import create_manifest, verify_manifest
 from rtldavis_experiment_recovery import collect_logs, coverage, private_open
 from rtldavis_experiment_snapshot import snapshot_archive
-from rtldavis_rf_comparison import capture_inventory
 from rtldavis_experiment_source import (
     collect_source,
     receiver_settings,
     verify_receiver_settings,
 )
+from rtldavis_rf_comparison import capture_inventory
 
 
 def discover(name, archive_override=None):
@@ -176,20 +176,19 @@ def preserve_evidence(args, config, provenance, output):
         "receivers": {},
     }
     # The archive window is fixed before backup; never extend it during collection.
-    aligned_start = math.ceil(timestamp(start) / (interval * 60)) * (
-        interval * 60
-    )
+    aligned_start = math.ceil(timestamp(start) / (interval * 60)) * (interval * 60)
     for role, info in receivers.items():
         archive_name = f"{role}.sdb"
         log_name = f"{role}.log"
-        snapshot = snapshot_archive(
-            info["archive"], output / archive_name, interval
-        )
+        snapshot = snapshot_archive(info["archive"], output / archive_name, interval)
         if snapshot["archive_latest_epoch"] < timestamp(end):
             raise ValueError(f"{role} snapshot does not reach fixed end")
         snapshot["snapshot"] = archive_name
         logs = collect_logs(
-            info["container_id"], start, end, output / log_name,
+            info["container_id"],
+            start,
+            end,
+            output / log_name,
             historical=getattr(args, f"{role}_log"),
         )
         logs["path"] = log_name
@@ -241,7 +240,8 @@ def main():
     )
     parser.add_argument("--end")
     parser.add_argument(
-        "--preserve-evidence", action="store_true",
+        "--preserve-evidence",
+        action="store_true",
         help="Save consistent archive snapshots, collected logs and a manifest",
     )
     parser.add_argument("--output", required=True, type=Path)
@@ -287,7 +287,10 @@ def main():
     if args.preserve_evidence:
         print(f"Evidence manifest: {output / 'manifest.json'}")
         print("Manifest verification: PASS")
-        print("RF collection target met:", payloads["collection.json"]["coverage_target_met"])
+        print(
+            "RF collection target met:",
+            payloads["collection.json"]["coverage_target_met"],
+        )
         if not payloads["collection.json"]["coverage_target_met"]:
             print("WARNING: incomplete or anomalous RF evidence")
     else:
