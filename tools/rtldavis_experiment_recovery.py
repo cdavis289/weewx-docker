@@ -1,6 +1,8 @@
 """Merge bounded log retrievals and explicitly supplied historical evidence."""
 
 import math
+import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -13,6 +15,27 @@ GROUPS = (
     "receiver_storage", "gust_storage",
 )
 TAILS = (5000, 25000, 100000)
+
+
+def normalize_record(line):
+    """Normalize UTC fractional padding without rounding nanosecond timestamps."""
+    match = re.fullmatch(
+        r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?"
+        r"(Z|\+00:00)([ \t].*)?",
+        line,
+    )
+    if match is None:
+        return line
+    seconds, fraction, _zone, message = match.groups()
+    return f"{seconds}.{(fraction or '').ljust(9, '0')}Z{message or ''}"
+
+
+def private_open(path):
+    """Create new owner-only evidence without overwriting existing files."""
+    return os.fdopen(
+        os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+        "w", encoding="utf-8",
+    )
 
 
 def coverage(path, lower, upper, target):
@@ -90,7 +113,8 @@ def collect_logs(container_id, start, end, destination, historical=None,
 
         def merge(new, metadata):
             nonlocal retained_bytes
-            unique = new - records
+            normalized = {normalize_record(line) for line in new}
+            unique = normalized - records
             size = sum(len(line.encode("utf-8")) + 1 for line in unique)
             if retained_bytes + size > MAX_BYTES:
                 raise ValueError("Merged log exceeded size limit")
@@ -102,7 +126,10 @@ def collect_logs(container_id, start, end, destination, historical=None,
                     stream.write(line + "\n")
             result = coverage(scratch, lower, upper, target)
             attempts.append({
-                **metadata, "new_unique_lines": len(unique), "merged": result,
+                **metadata,
+                "normalized_duplicates": len(new) - len(normalized),
+                "already_retained_lines": len(normalized) - len(unique),
+                "new_unique_lines": len(unique), "merged": result,
             })
             return result
 
@@ -116,7 +143,7 @@ def collect_logs(container_id, start, end, destination, historical=None,
                 break
             new, metadata = retrieve_logs(container_id, start, end, tail=tail)
             result = merge(set(new), metadata)
-        with destination.open("x", encoding="utf-8") as stream:
+        with private_open(destination) as stream:
             with scratch.open(encoding="utf-8") as source:
                 for line in source:
                     stream.write(line)
