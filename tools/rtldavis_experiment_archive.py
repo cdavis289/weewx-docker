@@ -1,5 +1,6 @@
 """Discover SQLite archives and select fixed read-only evaluation boundaries."""
 
+# Standard Python Libraries
 from contextlib import closing
 from datetime import datetime, timezone
 import math
@@ -7,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 
+# Third-Party Libraries
 from rtldavis_experiment_config import timestamp
 from rtldavis_experiment_source import read_regular, scalar
 
@@ -30,15 +32,13 @@ def archive_settings(data_dir):
         if not line or line.startswith("#"):
             continue
         if line.startswith("["):
-            match = re.fullmatch(
-                r"(\[+)([^\[\]]+)(\]+)\s*(?:#.*)?", line
-            )
+            match = re.fullmatch(r"(\[+)([^\[\]]+)(\]+)\s*(?:#.*)?", line)
             if not match or len(match[1]) != len(match[3]):
                 raise ValueError("Unsupported configuration section syntax")
             depth = len(match[1])
             if depth > len(path) + 1:
                 raise ValueError("Invalid configuration nesting")
-            path = (*path[:depth - 1], match[2].strip())
+            path = (*path[: depth - 1], match[2].strip())
             if path[0] in SECTIONS:
                 if path in sections:
                     raise ValueError("Duplicate archive configuration section")
@@ -105,7 +105,9 @@ def resolve_archive(data_dir, override=None):
 
 def archive_latest(path, interval_minutes):
     """Read the newest archive timestamp without creating or modifying a DB."""
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+    with closing(
+        sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)
+    ) as db:
         db.execute("PRAGMA query_only=ON")
         row = db.execute(
             "SELECT dateTime, interval, usUnits FROM archive "

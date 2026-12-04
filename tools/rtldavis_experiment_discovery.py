@@ -1,9 +1,11 @@
 """Collect allowlisted RTL-Davis container provenance without changing runtime."""
 
+# Standard Python Libraries
 import json
-import re
-import subprocess
 from pathlib import Path
+import re
+import shutil
+import subprocess  # nosec B404 - required for Docker inspection
 
 LABELS = (
     "io.github.rtldavis.repository",
@@ -18,8 +20,25 @@ LABELS = (
 
 def docker_json(*args):
     """Read Docker JSON output without exposing raw inspection data."""
-    result = subprocess.run(
-        ["docker", *args],
+    docker = shutil.which("docker")
+    if docker is None:
+        raise ValueError("Docker executable not found")
+
+    # Only fixed inspection commands and validated identifiers are accepted.
+    if len(args) != 3 or args[:2] not in (
+        ("container", "inspect"),
+        ("image", "inspect"),
+    ):
+        raise ValueError("Unsupported Docker inspection command")
+
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]*|sha256:[0-9a-f]{64}",
+        args[2],
+    ):
+        raise ValueError("Invalid Docker inspection identifier")
+
+    result = subprocess.run(  # nosec B603
+        [str(Path(docker).resolve(strict=True)), *args],
         capture_output=True,
         text=True,
         check=True,
@@ -61,10 +80,7 @@ def inspect_receiver(name):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"Missing or invalid driver revision: {name}")
 
-    mounts = [
-        mount for mount in container["Mounts"]
-        if mount["Destination"] == "/data"
-    ]
+    mounts = [mount for mount in container["Mounts"] if mount["Destination"] == "/data"]
     if len(mounts) != 1 or mounts[0]["Type"] != "bind":
         raise ValueError(f"Expected one host bind mount at /data: {name}")
     mount = mounts[0]

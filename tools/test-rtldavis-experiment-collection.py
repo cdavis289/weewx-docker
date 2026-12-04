@@ -1,5 +1,6 @@
 """Offline regression tests for the RTL-Davis experiment collector."""
 
+# Standard Python Libraries
 import argparse
 from contextlib import closing
 import hashlib
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+# Third-Party Libraries
 from rtldavis_experiment_archive import (
     archive_latest,
     evaluation_boundary,
@@ -127,9 +129,12 @@ class CollectionTests(unittest.TestCase):
     def test_duplicate_setting(self):
         """Reject ambiguous explicit receiver configuration."""
         path = self.baseline / "weewx.conf"
-        path.write_text(CONFIG.replace(
-            "    iss_channel = 8", "    iss_channel = 8\n    iss_channel = 7"
-        ), encoding="utf-8")
+        path.write_text(
+            CONFIG.replace(
+                "    iss_channel = 8", "    iss_channel = 8\n    iss_channel = 7"
+            ),
+            encoding="utf-8",
+        )
         with self.assertRaises(ValueError):
             receiver_settings(self.baseline)
 
@@ -139,9 +144,10 @@ class CollectionTests(unittest.TestCase):
         (self.baseline / "archive/backup.sdb").touch()
         self.assertEqual(resolve_archive(self.baseline), expected)
         path = self.baseline / "weewx.conf"
-        path.write_text(CONFIG.replace(
-            "SQLITE_ROOT = archive", "SQLITE_ROOT = /data/archive"
-        ), encoding="utf-8")
+        path.write_text(
+            CONFIG.replace("SQLITE_ROOT = archive", "SQLITE_ROOT = /data/archive"),
+            encoding="utf-8",
+        )
         self.assertEqual(resolve_archive(self.baseline), expected)
         self.assertEqual(resolve_archive(self.baseline, expected), expected)
 
@@ -175,9 +181,7 @@ class CollectionTests(unittest.TestCase):
     def test_boundary(self):
         """Cap the evaluation at the earlier high-water mark."""
         self.assertEqual(
-            evaluation_boundary(
-                "2026-12-03T21:05:18Z", 1796333400, 1796333700, 5
-            ),
+            evaluation_boundary("2026-12-03T21:05:18Z", 1796333400, 1796333700, 5),
             "2026-12-03T21:30:00+00:00",
         )
         with self.assertRaises(ValueError):
@@ -198,21 +202,65 @@ class CollectionTests(unittest.TestCase):
         }
         image = {
             "Id": image_id,
-            "Config": {"Labels": {
-                "io.github.rtldavis.revision": char * 40,
-                "io.github.rtldavis.version": "v0.23.0",
-                "unapproved": "secret",
-            }},
+            "Config": {
+                "Labels": {
+                    "io.github.rtldavis.revision": char * 40,
+                    "io.github.rtldavis.version": "v0.23.0",
+                    "unapproved": "secret",
+                }
+            },
         }
         return container, image
+
+    def test_docker_command_rejection(self):
+        """Reject mutation commands and invalid identifiers."""
+        # Third-Party Libraries
+        from rtldavis_experiment_discovery import docker_json
+
+        with (
+            patch(
+                "rtldavis_experiment_discovery.shutil.which",
+                return_value="/usr/bin/docker",
+            ),
+            patch("rtldavis_experiment_discovery.subprocess.run") as run,
+        ):
+            for args in (
+                ("container", "restart", "baseline"),
+                ("container", "inspect", "--help"),
+                ("container", "inspect", "baseline; reboot"),
+                ("image", "inspect"),
+                ("exec", "baseline", "sh"),
+            ):
+                with self.subTest(args=args):
+                    with self.assertRaises(ValueError):
+                        docker_json(*args)
+            run.assert_not_called()
+
+    def test_docker_missing_executable(self):
+        """Reject inspection when Docker is unavailable."""
+        # Third-Party Libraries
+        from rtldavis_experiment_discovery import docker_json
+
+        with (
+            patch(
+                "rtldavis_experiment_discovery.shutil.which",
+                return_value=None,
+            ),
+            patch("rtldavis_experiment_discovery.subprocess.run") as run,
+        ):
+            with self.assertRaisesRegex(ValueError, "not found"):
+                docker_json("container", "inspect", "baseline")
+            run.assert_not_called()
 
     def test_inspection(self):
         """Extract allowlisted metadata and reject stopped containers."""
         container, image = self.docker_fixture(
             self.baseline, "a", "2026-12-03T21:00:00Z"
         )
-        with patch("rtldavis_experiment_discovery.docker_json",
-                   side_effect=[[container], [image]]):
+        with patch(
+            "rtldavis_experiment_discovery.docker_json",
+            side_effect=[[container], [image]],
+        ):
             info = inspect_receiver("baseline")
         self.assertEqual(info["container_id"], "a" * 64)
         self.assertNotIn("unapproved", info["image_labels"])
@@ -223,27 +271,31 @@ class CollectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_unchanged(info, changed)
         container["State"]["Running"] = False
-        with patch("rtldavis_experiment_discovery.docker_json",
-                   return_value=[container]):
+        with patch(
+            "rtldavis_experiment_discovery.docker_json", return_value=[container]
+        ):
             with self.assertRaises(ValueError):
                 inspect_receiver("baseline")
 
     def test_integration(self):
         """Generate a compatible config from independent live-reference inputs."""
         namespace = runpy.run_path(str(COLLECTOR))
-        first = self.docker_fixture(
-            self.baseline, "a", "2026-12-03T21:00:00Z"
-        )
+        first = self.docker_fixture(self.baseline, "a", "2026-12-03T21:00:00Z")
         second = self.docker_fixture(
             self.candidate, "b", "2026-12-03T21:05:18.01567714Z"
         )
         responses = [[first[0]], [first[1]], [second[0]], [second[1]]] * 2
         args = argparse.Namespace(
-            baseline="baseline", candidate="candidate",
-            baseline_archive=None, candidate_archive=None,
-            baseline_log=None, candidate_log=None,
-            experiment_id="test", phase_id="parallel",
-            start="auto", end="2026-12-03T21:25:00Z",
+            baseline="baseline",
+            candidate="candidate",
+            baseline_archive=None,
+            candidate_archive=None,
+            baseline_log=None,
+            candidate_log=None,
+            experiment_id="test",
+            phase_id="parallel",
+            start="auto",
+            end="2026-12-03T21:25:00Z",
         )
         with patch("rtldavis_experiment_discovery.docker_json", side_effect=responses):
             config, provenance = namespace["build_configuration"](args)

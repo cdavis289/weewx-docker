@@ -1,13 +1,15 @@
 """Collect read-only receiver metadata and generate an experiment configuration."""
 
+# Standard Python Libraries
 import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
-import subprocess
+import subprocess  # nosec B404 - used for exception handling
 import sys
 
+# Third-Party Libraries
 from rtldavis_experiment_archive import (
     archive_latest,
     evaluation_boundary,
@@ -43,9 +45,7 @@ def discover(name, archive_override=None):
         **settings,
         **source,
         "archive": str(archive),
-        "archive_latest_epoch": archive_latest(
-            archive, settings["interval_minutes"]
-        ),
+        "archive_latest_epoch": archive_latest(archive, settings["interval_minutes"]),
         "archive_override": archive_override is not None,
     }
 
@@ -70,9 +70,7 @@ def receiver_config(info, log=None):
 def build_configuration(args):
     """Generate a single parallel phase without shifting its start silently."""
     receivers = {
-        role: discover(
-            getattr(args, role), getattr(args, f"{role}_archive")
-        )
+        role: discover(getattr(args, role), getattr(args, f"{role}_archive"))
         for role in ("baseline", "candidate")
     }
     baseline, candidate = receivers["baseline"], receivers["candidate"]
@@ -124,9 +122,7 @@ def build_configuration(args):
     }
     validate_experiment(config)
     for role, before in receivers.items():
-        after = discover(
-            getattr(args, role), getattr(args, f"{role}_archive")
-        )
+        after = discover(getattr(args, role), getattr(args, f"{role}_archive"))
         verify_unchanged(before, after)
         for key in (
             "archive",
@@ -167,7 +163,8 @@ def main():
     parser.add_argument("--experiment-id", required=True)
     parser.add_argument("--phase-id", default="parallel")
     parser.add_argument(
-        "--start", default="auto",
+        "--start",
+        default="auto",
         help="Explicit offset-bearing timestamp or auto (default)",
     )
     parser.add_argument("--end")
@@ -189,8 +186,13 @@ def main():
             with (output / name).open("x", encoding="utf-8") as stream:
                 stream.write(content)
     except (
-        OSError, ValueError, KeyError, TypeError, SyntaxError,
-        sqlite3.Error, subprocess.SubprocessError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        SyntaxError,
+        sqlite3.Error,
+        subprocess.SubprocessError,
     ) as exc:
         print(f"Collection failed: {exc}", file=sys.stderr)
         return 1

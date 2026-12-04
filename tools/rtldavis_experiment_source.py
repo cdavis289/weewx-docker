@@ -1,9 +1,10 @@
 """Read installed RTL-Davis source and selected configuration without imports."""
 
+# Standard Python Libraries
 import ast
 import hashlib
-import re
 from pathlib import Path
+import re
 
 MODULES = (
     "rtldavis.py",
