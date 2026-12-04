@@ -466,6 +466,65 @@ docker run --rm \
   --directory /data/bin/user \
   --imports
 
+echo "=== SELF-CONTAINED MQTT DEPENDENCIES ==="
+
+docker run --rm -i \
+  --network none \
+  --entrypoint /opt/venv/bin/python \
+  "${IMAGE}" - << 'PYTHON'
+import importlib
+import importlib.util
+import subprocess
+import sys
+from importlib.metadata import distribution
+from pathlib import Path
+
+persistent = Path("/data/lib/python/site-packages")
+
+assert not persistent.exists() or not any(persistent.iterdir()), (
+    "Expected an empty persistent Python package directory"
+)
+
+dist = distribution("paho-mqtt")
+location = Path(dist.locate_file("")).resolve()
+
+assert dist.version == "2.1.0", dist.version
+assert location.is_relative_to(Path("/opt/venv")), location
+
+print(f"PASS: Paho MQTT {dist.version} installed in {location}")
+
+module = importlib.import_module("paho.mqtt.client")
+
+assert Path(module.__file__).resolve().is_relative_to(
+    Path("/opt/venv")
+)
+
+print("PASS: Paho MQTT imported from image virtual environment")
+
+extensions = Path("/opt/weewx-extensions")
+
+for name, path in (
+    ("MQTTSubscribe", extensions / "MQTTSubscribe/MQTTSubscribe.py"),
+    ("mqtt", extensions / "weewx-mqtt/mqtt.py"),
+):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+
+    print(f"PASS: Bundled MQTT extension imported: {name}")
+
+subprocess.run(
+    [sys.executable, "-m", "pip", "check"],
+    check=True,
+)
+
+print("PASS: No persistent Python packages required")
+PYTHON
+
 echo "=== RUNTIME DEPENDENCIES ==="
 
 docker run --rm \

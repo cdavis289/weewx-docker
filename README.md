@@ -102,6 +102,12 @@ upgrading. The bundled services still need configuration for your
 broker, topics, credentials and reports. See
 [RTL-Davis production maintenance](docs/rtldavis-production.md).
 
+The RTL-Davis production image bundles Paho MQTT in its Python virtual
+environment. A separate persistent Paho MQTT installation is not required
+for the bundled MQTT extensions. Existing persistent packages are not
+automatically removed; see the production maintenance guide for cleanup
+and rollback procedures.
+
 ## Running the RTL-Davis testing container ##
 
 The testing image provides an isolated WeeWX environment for evaluating
