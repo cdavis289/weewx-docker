@@ -55,12 +55,12 @@ def open_archive(path):
     return connection
 
 
-def read_archive(connection, start, end, interval):
+def read_archive(connection, start, end, interval, extra_fields=()):
     """Read the requested window and validate its archive metadata."""
     columns = {row["name"] for row in connection.execute("PRAGMA table_info(archive)")}
     if REQUIRED - columns:
         raise ValueError("Missing required archive metadata columns")
-    fields = [field for field in FIELDS if field in columns]
+    fields = [field for field in (*FIELDS, *extra_fields) if field in columns]
     # All identifiers originate from the fixed internal allowlist.
     selection = ", ".join(["dateTime", "usUnits", "interval", *fields])
     records = {}
@@ -96,7 +96,15 @@ def normalize(field, value, units):
         return value * 9 / 5 + 32
     if field in {"barometer", "pressure"}:
         return value / 33.8638866667
-    if field in {"windSpeed", "windGust"}:
+    if field in {
+        "windSpeed",
+        "windGust",
+        "windGust10",
+        "windGust10Raw",
+        "windGust5Rx",
+        "windGust10Rx",
+        "windGust10RxAtIss",
+    }:
         return value * (0.621371192237 if units == 16 else 2.23693629205)
     if field in {"rain", "rainRate"}:
         return value / (2.54 if units == 16 else 25.4)
@@ -198,7 +206,18 @@ def compare_field(field, baseline, candidate):
     return result
 
 
-def compare(baseline_path, candidate_path, start, end, interval):
+def compare(
+    baseline_path,
+    candidate_path,
+    start,
+    end,
+    interval,
+    *,
+    wind_validation=False,
+    min_history_span=590,
+    max_iss_age=120,
+    min_iss_samples=180,
+):
     """Compare complete archive intervals inside the requested time window."""
     if Path(baseline_path).samefile(candidate_path):
         raise ValueError("Baseline and candidate must be different databases")
@@ -211,15 +230,21 @@ def compare(baseline_path, candidate_path, start, end, interval):
     expected = (aligned_end - aligned_start) // step
     if expected <= 0:
         raise ValueError("No complete intervals in the requested window")
+    extra_fields = ()
+    if wind_validation:
+        # Third-Party Libraries
+        from rtldavis_wind_comparison import WIND_FIELDS
+
+        extra_fields = tuple(WIND_FIELDS)
     with (
         closing(open_archive(baseline_path)) as baseline_db,
         closing(open_archive(candidate_path)) as candidate_db,
     ):
         baseline_fields, baseline = read_archive(
-            baseline_db, aligned_start, aligned_end, interval
+            baseline_db, aligned_start, aligned_end, interval, extra_fields
         )
         candidate_fields, candidate = read_archive(
-            candidate_db, aligned_start, aligned_end, interval
+            candidate_db, aligned_start, aligned_end, interval, extra_fields
         )
     common = baseline.keys() & candidate.keys()
     report = {
@@ -254,6 +279,25 @@ def compare(baseline_path, candidate_path, start, end, interval):
             for field in FIELDS
         },
     }
+    if wind_validation:
+        # Third-Party Libraries
+        from rtldavis_wind_comparison import analyze
+
+        report["wind_validation"] = {
+            label: analyze(
+                fields,
+                records,
+                normalize,
+                describe,
+                min_span=min_history_span,
+                max_age=max_iss_age,
+                min_samples=min_iss_samples,
+            )
+            for label, fields, records in (
+                ("baseline", baseline_fields, baseline),
+                ("candidate", candidate_fields, candidate),
+            )
+        }
     return report
 
 
@@ -297,6 +341,65 @@ def print_report(report):
     for label in ("baseline", "candidate"):
         print(f"{label}: {json.dumps(rx[label])}")
     print(f"Matched: {json.dumps(rx['matched'])}")
+    if "wind_validation" in report:
+        print("\n=== Extended wind validation (mph) ===")
+        for label, result in report["wind_validation"].items():
+            print(f"{label}:")
+            if not result["available"]:
+                print("  Extended archive fields unavailable")
+                continue
+            for key in (
+                "all_pairs",
+                "quality_filtered",
+                "unique_qualified_iss_reports",
+                "repeated_qualified_reports",
+                "excluded_pairs",
+                "quality_flags",
+                "current_minus_aligned_receiver",
+                "archive_end_minus_iss_timestamp_minus_age_seconds",
+            ):
+                print(f"  {key}: {json.dumps(result[key])}")
+            for field, summary in result["fields"].items():
+                print(f"  {field}: {json.dumps(summary)}")
+
+    if "rf_diagnostics" in report:
+        print("\n=== RF diagnostic summaries ===")
+        for label, result in report["rf_diagnostics"].items():
+            print(f"{label}:")
+            log = result["log"]
+            if not log["available"]:
+                print("  RF log observations unavailable")
+            for group, summary in log["groups"].items():
+                print(f"  {group}: {json.dumps(summary)}")
+            metadata = {key: value for key, value in log.items() if key != "groups"}
+            print(f"  log_metadata: {json.dumps(metadata)}")
+            print(f"  retained_captures: {json.dumps(result['captures'])}")
+
+
+def add_rf_report(
+    report,
+    baseline_log=None,
+    candidate_log=None,
+    baseline_data_dir=None,
+    candidate_data_dir=None,
+):
+    """Attach optional RF summaries using the complete archive window."""
+    # Third-Party Libraries
+    from rtldavis_rf_comparison import analyze_log, capture_inventory
+
+    window = report["window"]
+    start = parse_time(window["first_archive_end"]) - window["interval_minutes"] * 60
+    end = parse_time(window["last_archive_end"])
+    report["rf_diagnostics"] = {
+        label: {
+            "log": analyze_log(log, start, end),
+            "captures": capture_inventory(data_dir, start, end),
+        }
+        for label, log, data_dir in (
+            ("baseline", baseline_log, baseline_data_dir),
+            ("candidate", candidate_log, candidate_data_dir),
+        )
+    }
 
 
 def write_csv(path, report):
@@ -351,6 +454,14 @@ def main():
     parser.add_argument("--interval", type=int, default=5)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--csv", type=Path)
+    parser.add_argument("--wind-validation", action="store_true")
+    parser.add_argument("--min-history-span", type=float, default=590)
+    parser.add_argument("--max-iss-age", type=float, default=120)
+    parser.add_argument("--min-iss-samples", type=int, default=180)
+    parser.add_argument("--baseline-log", type=Path)
+    parser.add_argument("--candidate-log", type=Path)
+    parser.add_argument("--baseline-data-dir", type=Path)
+    parser.add_argument("--candidate-data-dir", type=Path)
     args = parser.parse_args()
     try:
         end = args.end
@@ -361,7 +472,32 @@ def main():
             if not math.isfinite(args.hours) or args.hours <= 0:
                 raise ValueError("Hours must be positive and finite")
             start = end - args.hours * 3600
-        report = compare(args.baseline, args.candidate, start, end, args.interval)
+        report = compare(
+            args.baseline,
+            args.candidate,
+            start,
+            end,
+            args.interval,
+            wind_validation=args.wind_validation,
+            min_history_span=args.min_history_span,
+            max_iss_age=args.max_iss_age,
+            min_iss_samples=args.min_iss_samples,
+        )
+        if any(
+            (
+                args.baseline_log,
+                args.candidate_log,
+                args.baseline_data_dir,
+                args.candidate_data_dir,
+            )
+        ):
+            add_rf_report(
+                report,
+                args.baseline_log,
+                args.candidate_log,
+                args.baseline_data_dir,
+                args.candidate_data_dir,
+            )
         print_report(report)
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
