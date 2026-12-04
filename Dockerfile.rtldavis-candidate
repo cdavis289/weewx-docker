@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+
+# The candidate builder requires an explicit immutable base digest.
+ARG TESTING_BASE_IMAGE=ghcr.io/cdavis289/weewx-rtldavis-test:develop
+FROM ${TESTING_BASE_IMAGE}
+
+USER root
+
+ARG DRIVER_COMMIT
+ARG DRIVER_VERSION
+ARG SOURCE_MODE
+ARG SOURCE_MANIFEST_SHA256
+
+LABEL io.github.rtldavis.repository="cdavis289/weewx-rtldavis-py" \
+      io.github.rtldavis.release="candidate" \
+      io.github.rtldavis.version="v${DRIVER_VERSION}" \
+      io.github.rtldavis.revision="${DRIVER_COMMIT}" \
+      io.github.rtldavis.image.variant="testing-candidate" \
+      io.github.rtldavis.source.mode="${SOURCE_MODE}" \
+      io.github.rtldavis.source.manifest.sha256="${SOURCE_MANIFEST_SHA256}" \
+      org.opencontainers.image.title="WeeWX RTL-Davis testing candidate"
+
+COPY modules/ /tmp/rtldavis-candidate/
+COPY SHA256SUMS /tmp/rtldavis-candidate/SHA256SUMS
+COPY source-manifest.json /opt/weewx-testing/candidate-source-manifest.json
+
+RUN set -eu; \
+    cd /tmp/rtldavis-candidate; \
+    sha256sum -c SHA256SUMS; \
+    test "$(sha256sum /opt/weewx-testing/candidate-source-manifest.json | cut -d ' ' -f 1)" = "$SOURCE_MANIFEST_SHA256"; \
+    rm -f /opt/weewx-extensions/weewx-rtldavis/rtldavis*.py; \
+    cp rtldavis*.py /opt/weewx-extensions/weewx-rtldavis/; \
+    cd /opt/weewx-extensions/weewx-rtldavis; \
+    sha256sum -c /tmp/rtldavis-candidate/SHA256SUMS; \
+    rm -rf /tmp/rtldavis-candidate
+
+USER weewx
