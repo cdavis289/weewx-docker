@@ -1,6 +1,7 @@
 """Offline regression tests for archive comparison."""
 
 # Standard Python Libraries
+from contextlib import closing
 import csv
 import hashlib
 from pathlib import Path
@@ -25,7 +26,7 @@ class ComparisonTests(unittest.TestCase):
 
     def archive(self, path, rows, extra=""):
         """Create a minimal archive with optional additional columns."""
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             connection.execute(  # nosec B608
                 "CREATE TABLE archive (dateTime INTEGER PRIMARY KEY, "
                 "usUnits INTEGER, interval INTEGER, rxCheckPercent REAL, "
@@ -149,7 +150,7 @@ class ComparisonTests(unittest.TestCase):
                     self.candidate,
                     [(timestamp, units, interval, 99, 50, 1, 0, 0)],
                 )
-                with sqlite3.connect(self.candidate) as connection:
+                with closing(sqlite3.connect(self.candidate)) as connection:
                     connection.row_factory = sqlite3.Row
                     with self.assertRaises(ValueError):
                         tool["read_archive"](connection, 0, 600, 5)
