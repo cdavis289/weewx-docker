@@ -410,13 +410,113 @@ The comparison tool does not infer which driver produced each
 record. Record driver commits, SDR assignments, image digests
 and any restarts separately. Standard wind gust agreement does
 not establish the accuracy of extended ISS gust observations.
-Diagnostic capture and extended wind analysis are outside the
-scope of this initial comparison utility.
+Optional extended wind and RF analysis is described below.
 
 Run the offline regression tests with:
 
 ```bash
 python3 -W error::ResourceWarning tools/test-rtldavis-comparison.py
+```
+
+## Extended wind and RF comparison ##
+
+Add the wind-validation option to summarize the twelve extended
+archive observations for each receiver independently.
+
+```bash
+python3 tools/compare-rtldavis.py \
+  --baseline /path/to/production.sdb \
+  --candidate testing-data/archive/weewx-test.sdb \
+  --start "2026-12-03T13:05:18-08:00" \
+  --wind-validation \
+  --json wind-comparison.json
+```
+
+Calibration errors are ISS gust minus the receiver maximum aligned
+to the ISS report timestamp. Raw and corrected errors use the same
+paired observations. The report includes bias, mean absolute error,
+root mean square error, maximum absolute error and counts of
+improved, degraded and unchanged observations.
+
+The quality-filtered analysis uses these advisory defaults:
+
+| Option | Default |
+| --- | --- |
+| `--min-history-span` | 590 seconds |
+| `--max-iss-age` | 120 seconds |
+| `--min-iss-samples` | 180 samples |
+
+The thresholds apply to the archived ISS-aligned history, not to
+driver operation. Quality flags may overlap. The unique qualified
+report analysis keeps the first qualifying record for each distinct
+ISS timestamp. Distinct timestamps do not guarantee statistically
+independent wind measurements.
+
+The receiver is a comparison reference, not an independently
+calibrated anemometer. Improved agreement does not establish
+absolute wind accuracy. The timestamp residual is an internal
+consistency check, not proof of physical timing accuracy.
+
+For RF diagnostics, save timestamped logs from the relevant
+containers. Use explicit UTC offsets and inspect the resulting
+log time ranges. Docker rotation or retrieval limitations may
+leave incomplete logs.
+
+```bash
+docker logs --timestamps weewx > baseline.log 2>&1
+docker logs --timestamps weewx-rtldavis-test > candidate.log 2>&1
+
+python3 tools/compare-rtldavis.py \
+  --baseline /path/to/production.sdb \
+  --candidate testing-data/archive/weewx-test.sdb \
+  --start "2026-12-03T13:05:18-08:00" \
+  --wind-validation \
+  --baseline-log baseline.log \
+  --candidate-log candidate.log \
+  --baseline-data-dir /path/to/production-data \
+  --candidate-data-dir testing-data \
+  --json diagnostic-comparison.json
+```
+
+The RF parser expects an explicit offset-bearing timestamp at
+the beginning of each relevant log line. Counter summaries are
+already interval deltas and must not be differenced again.
+The tool excludes nominal intervals crossing the start boundary,
+duplicate timestamps within a group, and overlapping summaries
+beyond a two-second tolerance. Negative counter deltas are
+flagged and excluded from the affected totals.
+
+Nominal coverage is the sum of accepted summary durations divided
+by the complete archive window duration. It is an estimate, not
+proof of continuous reception, and can be affected by timing
+jitter. The largest summary gap measures time between summary
+endpoints. Missing categories and counters are not zero errors.
+The accepted-frame ratio uses only summaries containing both
+valid accepted and missed-prediction counts. Demodulator CRC
+attempts are not equivalent to lost ISS transmissions.
+
+Queue maxima may reflect earlier activity during the driver's
+lifetime. Health states describe sampled observations only.
+The two receivers' diagnostic summaries need not end at the same
+times, and their totals should not be compared without checking
+coverage and time ranges.
+
+Capture inventories inspect recognized regular filenames in
+the default receiver-diagnostics and gust-diagnostics directories
+under each supplied data directory. Legacy phase-C filenames in
+the receiver directory are reported separately. A missing directory
+is reported as unavailable. Retained counts are not historical
+capture totals because retention may have deleted earlier files.
+Custom capture directory layouts are not currently supported.
+
+Extended wind and RF results are included in console and JSON
+reports. The CSV export retains the standard archive comparison
+format.
+
+Run the additional offline regression suite with:
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-diagnostics-comparison.py
 ```
 
 ## Upgrading ##
