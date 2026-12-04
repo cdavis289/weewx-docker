@@ -1,10 +1,12 @@
 """Offline tests for extended wind and RF diagnostic comparisons."""
 
+# Standard Python Libraries
 from pathlib import Path
 import statistics
 import tempfile
 import unittest
 
+# Third-Party Libraries
 from rtldavis_rf_comparison import analyze_log, capture_inventory
 from rtldavis_wind_comparison import WIND_FIELDS, analyze, calibration
 
@@ -64,13 +66,16 @@ class WindTests(unittest.TestCase):
         self.assertEqual(result["all_pairs"]["raw"]["count"], 5)
         self.assertEqual(result["quality_filtered"]["raw"]["count"], 1)
         self.assertEqual(result["excluded_pairs"], 4)
-        self.assertEqual(result["quality_flags"], {
-            "missing_metadata": 1,
-            "short_history": 1,
-            "low_sample_count": 1,
-            "stale_or_negative_age": 1,
-            "invalid_timestamp": 1,
-        })
+        self.assertEqual(
+            result["quality_flags"],
+            {
+                "missing_metadata": 1,
+                "short_history": 1,
+                "low_sample_count": 1,
+                "stale_or_negative_age": 1,
+                "invalid_timestamp": 1,
+            },
+        )
 
     def test_duplicate_iss(self):
         """Do not count repeated qualified report timestamps twice."""
@@ -126,13 +131,15 @@ class RFTests(unittest.TestCase):
 
     def test_counters(self):
         """Aggregate interval deltas, not differences of deltas."""
-        path = self.log([
-            "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': 1}",
-            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 100, 'missed_predictions': 0}",
-            "1970-01-01T00:10:00Z RF diagnostics radio max_queue_depth=4",
-            "1970-01-01T00:15:00Z RF diagnostics radio max_queue_depth=2",
-            "1970-01-01T00:15:00Z RF health connected=True locked=True syncing=False",
-        ])
+        path = self.log(
+            [
+                "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': 1}",
+                "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 100, 'missed_predictions': 0}",
+                "1970-01-01T00:10:00Z RF diagnostics radio max_queue_depth=4",
+                "1970-01-01T00:15:00Z RF diagnostics radio max_queue_depth=2",
+                "1970-01-01T00:15:00Z RF health connected=True locked=True syncing=False",
+            ]
+        )
         report = analyze_log(path, 0, 900)
         item = report["groups"]["receiver"]
         self.assertEqual(item["counter_totals"]["accepted"], 199)
@@ -146,12 +153,15 @@ class RFTests(unittest.TestCase):
     def test_invalid_and_duplicate(self):
         """Exclude duplicates, overlap, negative deltas and bad counters."""
         line = "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 100, 'missed_predictions': 0}"
-        path = self.log([
-            line, line,
-            line.replace("00:05:00", "00:06:00"),
-            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': -1}",
-            "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': True}",
-        ])
+        path = self.log(
+            [
+                line,
+                line,
+                line.replace("00:05:00", "00:06:00"),
+                "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': -1}",
+                "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': True}",
+            ]
+        )
         report = analyze_log(path, 0, 900)
         self.assertEqual(report["duplicate_summaries"], 1)
         self.assertEqual(report["overlapping_summaries"], 1)
@@ -162,14 +172,18 @@ class RFTests(unittest.TestCase):
 
     def test_boundaries(self):
         """Exclude out-of-window and partial nominal summaries."""
-        path = self.log([
-            "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 100}",
-            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99}",
-            "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': 98}",
-        ])
+        path = self.log(
+            [
+                "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 100}",
+                "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99}",
+                "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': 98}",
+            ]
+        )
         report = analyze_log(path, 1, 600)
         self.assertEqual(report["excluded_boundary_summaries"], 1)
-        self.assertEqual(report["groups"]["receiver"]["counter_totals"], {"accepted": 99})
+        self.assertEqual(
+            report["groups"]["receiver"]["counter_totals"], {"accepted": 99}
+        )
         self.assertIsNone(report["accepted_frame_ratio_percent"])
 
     def test_captures(self):

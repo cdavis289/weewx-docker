@@ -1,5 +1,6 @@
 """Extended wind validation statistics for archived RTL-Davis observations."""
 
+# Standard Python Libraries
 import math
 import statistics
 
@@ -45,8 +46,9 @@ def calibration(rows):
     }
 
 
-def analyze(fields, records, normalize, describe, min_span=590, max_age=120,
-            min_samples=180):
+def analyze(
+    fields, records, normalize, describe, min_span=590, max_age=120, min_samples=180
+):
     """Summarize archived gust data and advisory quality-filtered pairs."""
     if (
         not math.isfinite(min_span)
@@ -78,7 +80,8 @@ def analyze(fields, records, normalize, describe, min_span=590, max_age=120,
         }
     required = ("windGust10", "windGust10Raw", "windGust10RxAtIss")
     pairs = [
-        row for row in rows
+        row
+        for row in rows
         if all(row.get(field) is not None for field in required)
         and all(row[field] >= 0 for field in required)
     ]
@@ -91,8 +94,10 @@ def analyze(fields, records, normalize, describe, min_span=590, max_age=120,
     }
     filtered = []
     metadata = (
-        "windGust10Age", "windGust10Timestamp",
-        "windGust10RxSpanAtIss", "windGust10RxSamplesAtIss",
+        "windGust10Age",
+        "windGust10Timestamp",
+        "windGust10RxSpanAtIss",
+        "windGust10RxSamplesAtIss",
     )
     for row in pairs:
         if any(row.get(field) is None for field in metadata):

@@ -1,25 +1,18 @@
 """Read timestamped RF summary logs and retained capture inventories."""
 
+# Standard Python Libraries
 import ast
 from datetime import datetime, timezone
 from pathlib import Path
 import re
 
-SUMMARY = re.compile(
-    r"RF diagnostics (\w+) interval=(\d+)s counters=(\{.*\})\s*$"
-)
+SUMMARY = re.compile(r"RF diagnostics (\w+) interval=(\d+)s counters=(\{.*\})\s*$")
 QUEUE = re.compile(r"RF diagnostics radio max_queue_depth=(\d+)\s*$")
 HEALTH = re.compile(r"RF health (.*)$")
 CAPTURES = {
-    "receiver": re.compile(
-        r"receiver-(\d{8}T\d{6}Z)-[0-9a-f]{12,32}\.json"
-    ),
-    "phase_c": re.compile(
-        r"phase-c-(\d{8}T\d{6}Z)-[0-9a-f]{12,32}\.json"
-    ),
-    "gust": re.compile(
-        r"gust-(\d{8}T\d{12}Z)-(?:\d{6,}|[0-9a-f]{32})\.json"
-    ),
+    "receiver": re.compile(r"receiver-(\d{8}T\d{6}Z)-[0-9a-f]{12,32}\.json"),
+    "phase_c": re.compile(r"phase-c-(\d{8}T\d{6}Z)-[0-9a-f]{12,32}\.json"),
+    "gust": re.compile(r"gust-(\d{8}T\d{12}Z)-(?:\d{6,}|[0-9a-f]{32})\.json"),
 }
 
 
@@ -52,7 +45,14 @@ def analyze_log(path, start, end):
         "health_reports": 0,
         "health_states": {},
         "window_seconds": end - start,
-        "missing_standard_groups": ["receiver", "radio", "demodulator", "frame", "receiver_storage", "gust_storage"],
+        "missing_standard_groups": [
+            "receiver",
+            "radio",
+            "demodulator",
+            "frame",
+            "receiver_storage",
+            "gust_storage",
+        ],
         "accepted_frame_ratio_percent": None,
         "paired_receiver_summaries": 0,
     }
@@ -148,7 +148,12 @@ def analyze_log(path, start, end):
         if group == "receiver":
             accepted = counters.get("accepted")
             missed = counters.get("missed_predictions")
-            if accepted is not None and missed is not None and accepted >= 0 and missed >= 0:
+            if (
+                accepted is not None
+                and missed is not None
+                and accepted >= 0
+                and missed >= 0
+            ):
                 paired_accepted += accepted
                 paired_missed += missed
                 report["paired_receiver_summaries"] += 1
@@ -168,7 +173,8 @@ def analyze_log(path, start, end):
                 100 * item["nominal_seconds"] / (end - start)
             )
     report["missing_standard_groups"] = [
-        group for group in report["missing_standard_groups"]
+        group
+        for group in report["missing_standard_groups"]
         if group not in report["groups"]
     ]
     denominator = paired_accepted + paired_missed
@@ -202,13 +208,13 @@ def capture_inventory(data_dir, start, end):
             match = pattern.fullmatch(path.name)
             if not match or path.is_symlink() or not path.is_file():
                 continue
-            date_format = (
-                "%Y%m%dT%H%M%S%fZ" if kind == "gust" else "%Y%m%dT%H%M%SZ"
-            )
+            date_format = "%Y%m%dT%H%M%S%fZ" if kind == "gust" else "%Y%m%dT%H%M%SZ"
             try:
-                timestamp = datetime.strptime(
-                    match.group(1), date_format
-                ).replace(tzinfo=timezone.utc).timestamp()
+                timestamp = (
+                    datetime.strptime(match.group(1), date_format)
+                    .replace(tzinfo=timezone.utc)
+                    .timestamp()
+                )
             except ValueError:
                 continue
             if start < timestamp <= end:
