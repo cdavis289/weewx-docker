@@ -1,0 +1,195 @@
+"""Collect read-only receiver metadata and generate an experiment configuration."""
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+from rtldavis_experiment_archive import (
+    archive_latest,
+    evaluation_boundary,
+    resolve_archive,
+)
+from rtldavis_experiment_config import timestamp, validate_experiment
+from rtldavis_experiment_discovery import (
+    inspect_receiver,
+    verify_distinct,
+    verify_unchanged,
+)
+from rtldavis_experiment_source import (
+    collect_source,
+    receiver_settings,
+    verify_receiver_settings,
+)
+
+
+def discover(name, archive_override=None):
+    """Read current container, source, configuration and archive metadata."""
+    identity = inspect_receiver(name)
+    root = identity["data_dir"]
+    settings = receiver_settings(root)
+    source = collect_source(root)
+    archive = resolve_archive(root, archive_override)
+    if receiver_settings(root) != settings:
+        raise ValueError("Configuration changed during discovery")
+    label = identity["image_labels"].get("io.github.rtldavis.version")
+    if label and label.removeprefix("v") != source["installed_driver_version"]:
+        raise ValueError("Installed driver version disagrees with image label")
+    return {
+        **identity,
+        **settings,
+        **source,
+        "archive": str(archive),
+        "archive_latest_epoch": archive_latest(
+            archive, settings["interval_minutes"]
+        ),
+        "archive_override": archive_override is not None,
+    }
+
+
+def receiver_config(info, log=None):
+    """Translate observed metadata into the existing evaluator schema."""
+    result = {
+        "sdr_serial": info["sdr_serial"],
+        "driver_revision": info["driver_revision"],
+        "image_digest": info["image_id"],
+        "archive": info["archive"],
+        "data_dir": info["data_dir"],
+    }
+    if log is not None:
+        path = Path(log).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise ValueError("Supplied log must be a regular file")
+        result["log"] = str(path)
+    return result
+
+
+def build_configuration(args):
+    """Generate a single parallel phase without shifting its start silently."""
+    receivers = {
+        role: discover(
+            getattr(args, role), getattr(args, f"{role}_archive")
+        )
+        for role in ("baseline", "candidate")
+    }
+    baseline, candidate = receivers["baseline"], receivers["candidate"]
+    verify_distinct(baseline, candidate)
+    verify_receiver_settings(baseline, candidate)
+    if Path(baseline["archive"]).samefile(candidate["archive"]):
+        raise ValueError("Receivers must use different archive files")
+    start = timestamp(args.start)
+    for role, info in receivers.items():
+        if start < timestamp(info["started_at"]):
+            raise ValueError(
+                f"Experiment start predates current {role} container startup"
+            )
+    interval = baseline["interval_minutes"]
+    end = evaluation_boundary(
+        args.start,
+        baseline["archive_latest_epoch"],
+        candidate["archive_latest_epoch"],
+        interval,
+        args.end,
+    )
+    if args.end is not None and timestamp(end) < timestamp(args.end):
+        # Preserve the requested end in provenance and report any capping.
+        end_capped = True
+    else:
+        end_capped = False
+    phase = {
+        "id": args.phase_id,
+        "start": args.start,
+        "end": end,
+        "interval_minutes": interval,
+        **{
+            role: receiver_config(info, getattr(args, f"{role}_log"))
+            for role, info in receivers.items()
+        },
+    }
+    config = {
+        "schema_version": 1,
+        "experiment_id": args.experiment_id,
+        "mode": "parallel",
+        "thresholds": {},
+        "phases": [phase],
+    }
+    validate_experiment(config)
+    for role, before in receivers.items():
+        after = discover(
+            getattr(args, role), getattr(args, f"{role}_archive")
+        )
+        verify_unchanged(before, after)
+        for key in (
+            "archive",
+            "configuration_sha256",
+            "installed_module_sha256",
+            "installed_driver_version",
+        ):
+            if before[key] != after[key]:
+                raise ValueError(f"{role} changed during collection: {key}")
+    provenance = {
+        "schema_version": 1,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "requested_start": args.start,
+        "requested_end": args.end,
+        "selected_end": end,
+        "requested_end_capped_or_aligned": end_capped,
+        "receivers": receivers,
+        "limitations": [
+            "Image ID is used as image_digest; registry digests are separate.",
+            "Driver revisions are image-label declarations.",
+            "Installed file hashes do not attest loaded process code.",
+            "Current configuration does not prove historical settings.",
+            "Archives and supplied logs are live references, not snapshots.",
+            "Supplied log coverage is not validated by this collector.",
+        ],
+    }
+    return config, provenance
+
+
+def main():
+    """Write new metadata files without overwriting existing evidence."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    for role in ("baseline", "candidate"):
+        parser.add_argument(f"--{role}", required=True)
+        parser.add_argument(f"--{role}-archive")
+        parser.add_argument(f"--{role}-log")
+    parser.add_argument("--experiment-id", required=True)
+    parser.add_argument("--phase-id", default="parallel")
+    parser.add_argument("--start", required=True)
+    parser.add_argument("--end")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        config, provenance = build_configuration(args)
+        payloads = {
+            "experiment.json": config,
+            "provenance.json": provenance,
+        }
+        encoded = {
+            name: json.dumps(value, indent=2, allow_nan=False) + "\n"
+            for name, value in payloads.items()
+        }
+        output = args.output.expanduser()
+        output.mkdir(mode=0o700)
+        for name, content in encoded.items():
+            with (output / name).open("x", encoding="utf-8") as stream:
+                stream.write(content)
+    except (
+        OSError, ValueError, KeyError, TypeError, SyntaxError,
+        sqlite3.Error, subprocess.SubprocessError,
+    ) as exc:
+        print(f"Collection failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"Experiment configuration: {output / 'experiment.json'}")
+    print(f"Observed provenance: {output / 'provenance.json'}")
+    print(f"Selected end: {provenance['selected_end']}")
+    print("Metadata only; no archive snapshots or log collection performed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
