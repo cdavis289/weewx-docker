@@ -474,7 +474,6 @@ database requirements before enabling optional observations.
 Offline smoke tests do not establish RF reception, gust accuracy
 or the behavior of newly added driver options.
 
-
 ## Security ##
 
 Published testing images are built for AMD64 and ARM64.

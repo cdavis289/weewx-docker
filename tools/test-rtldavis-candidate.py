@@ -58,9 +58,7 @@ class CandidateTests(unittest.TestCase):
         """Resolve a tag and full SHA to the same commit."""
         self.git("tag", "fixture")
         for ref in ("fixture", "HEAD", self.commit):
-            self.assertEqual(
-                builder["resolve_commit"](self.source, ref), self.commit
-            )
+            self.assertEqual(builder["resolve_commit"](self.source, ref), self.commit)
 
     def test_commit_ignores_edits(self):
         """Committed snapshots must not read dirty source files."""
@@ -162,9 +160,7 @@ class CandidateTests(unittest.TestCase):
                     namespace,
                     {
                         "run": lambda command: None,
-                        "output": lambda command: json.dumps(
-                            valid | changes
-                        ).encode(),
+                        "output": lambda command: json.dumps(valid | changes).encode(),
                     },
                 ),
             ):
@@ -186,9 +182,7 @@ class CandidateTests(unittest.TestCase):
                 context, self.modules, self.commit, "commit", BASE
             )
             for name, data in self.modules.items():
-                self.assertEqual(
-                    (context / "modules" / name).read_bytes(), data
-                )
+                self.assertEqual((context / "modules" / name).read_bytes(), data)
                 self.assertEqual(
                     manifest["modules"][name]["sha256"],
                     hashlib.sha256(data).hexdigest(),

@@ -48,9 +48,11 @@ def sha256(data):
 
 def resolve_commit(source, ref):
     """Resolve a branch, tag or SHA to a full immutable commit."""
-    commit = git(
-        source, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"
-    ).decode().strip()
+    commit = (
+        git(source, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
+        .decode()
+        .strip()
+    )
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Invalid resolved commit")
     return commit
@@ -81,10 +83,7 @@ def committed_modules(source, commit):
             raise ValueError(f"Not a regular Git file: {name}")
         blobs[name] = blob
     verify_names(set(blobs))
-    return {
-        name: git(source, "cat-file", "blob", blob)
-        for name, blob in blobs.items()
-    }
+    return {name: git(source, "cat-file", "blob", blob) for name, blob in blobs.items()}
 
 
 def working_modules(source):
@@ -137,8 +136,7 @@ def prepare_context(context, modules, commit, mode, base):
         "base_image": base,
         "customizations": [],
         "modules": {
-            name: {"sha256": sha256(data)}
-            for name, data in sorted(modules.items())
+            name: {"sha256": sha256(data)} for name, data in sorted(modules.items())
         },
     }
     module_dir = context / "modules"
