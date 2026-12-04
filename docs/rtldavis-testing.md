@@ -618,6 +618,79 @@ Run the offline experiment tests with:
 python3 -W error::ResourceWarning tools/test-rtldavis-experiment.py
 ```
 
+## Experiment discovery ##
+
+The host-side collector generates a version-one parallel experiment
+configuration and an observed provenance report. It requires Python
+3.11 or later, access to the local Docker CLI and readable host bind
+mounts at the containers' /data paths. No SDR access is required.
+
+From the repository root, substitute the actual container names and
+choose a new output directory whose parent already exists:
+
+```bash
+python3 tools/collect-rtldavis-experiment.py \
+  --baseline weewx \
+  --candidate weewx-rtldavis-test \
+  --experiment-id receiver-comparison \
+  --start auto \
+  --output experiment-discovery
+```
+
+The default start is the later of the two current container startup
+timestamps. For formal experiments, preserve the original exact
+startup timestamp and supply it explicitly with an offset. A start
+preceding either current startup is rejected. Automatic mode cannot
+reconstruct the original experiment after a restart.
+
+The optional end is capped at the earlier archive high-water mark
+and aligned to the archive interval. Inspect the selected boundaries
+in provenance.json. Missing records within the window are assessed
+by the evaluator, not by discovery.
+
+The collector records immutable local image IDs, registry digests,
+allowlisted labels, current container startup and restart metadata,
+configuration fingerprints and installed driver module fingerprints.
+It requires distinct configured SDRs and matching frequency plans,
+ISS channels and archive intervals. Image IDs are used in the
+evaluator's image_digest field; registry digests are recorded
+separately. Label-declared revisions and observed installed files
+do not attest which bytes a running process loaded or establish
+historical configuration.
+
+Archive discovery supports the explicit SQLite archive binding
+configuration and paths under the host /data bind mount, with
+relative SQLite roots interpreted under /data. Unsupported syntax,
+missing files and ambiguous settings are rejected. Use
+--baseline-archive or --candidate-archive for explicit host paths
+within the corresponding bind mount when necessary.
+
+Supply existing timestamped logs using --baseline-log and
+--candidate-log to include RF analysis. The collector does not
+retrieve or verify log coverage, and the generated configuration
+references live archives and optional external logs. Keep a fixed
+snapshot separately for repeatable evaluation. Docker-managed
+named volumes and remote Docker hosts are not supported.
+
+Evaluate the generated configuration with:
+
+```bash
+python3 tools/evaluate-rtldavis-experiment.py \
+  --config experiment-discovery/experiment.json \
+  --json experiment-discovery/evaluation.json
+```
+
+The collector uses the default advisory thresholds and does not
+deploy candidates or change running containers. The output directory
+must not already exist. Protect provenance and any saved evidence
+from unintended disclosure.
+
+Run the offline collector regression tests with:
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-experiment-collection.py
+```
+
 ## Upgrading ##
 
 Stop only the testing container before upgrading.
