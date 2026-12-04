@@ -1046,3 +1046,40 @@ being evaluated.
   https://github.com/cdavis289/weewx-docker/pkgs/container/weewx-rtldavis-test
 [python-driver]: https://github.com/cdavis289/weewx-rtldavis-py
 [usb-permissions]: rtldavis-production.md#non-root-runtime-migration
+
+## Graceful container shutdown ##
+
+The testing Compose service enables Docker init using `init: true`.
+
+WeeWX must run as a child process rather than directly as PID 1.
+WeeWX 5.6.0 handles SIGTERM by shutting down its engine, restoring
+the default SIGTERM disposition and signalling its process group.
+
+When running directly as PID 1, WeeWX can survive that signal and
+unexpectedly reinitialize its engine. Docker may subsequently
+force termination after the configured shutdown grace period.
+
+Docker init forwards termination signals and allows WeeWX to
+terminate normally after engine shutdown.
+
+The physical RTL-Davis testing container was validated with the
+same image, receiver, configuration and archive database before
+and after enabling Docker init.
+
+| Shutdown metric | Without init | With init |
+| --- | --- | --- |
+| Command duration | 90.270 seconds | 0.343 seconds |
+| Exit code | 137 | 143 |
+| Engine reinitialization | Yes | No |
+| Forced SIGKILL | Yes | No |
+| Database integrity | Passed | Passed |
+
+Exit code 143 is acceptable when the logs confirm orderly engine
+shutdown followed by SIGTERM termination.
+
+Retain the 90-second stop grace period to accommodate legitimate
+shutdown work.
+
+Do not remove Docker init when customizing the testing service.
+Production WeeWX containers may also benefit from this setting,
+but production configuration changes must be evaluated separately.
