@@ -4,9 +4,11 @@
 import argparse
 from contextlib import closing
 import hashlib
+import json
 from pathlib import Path
 import runpy
 import sqlite3
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,6 +24,8 @@ from rtldavis_experiment_discovery import (
     verify_distinct,
     verify_unchanged,
 )
+from rtldavis_experiment_manifest import verify_manifest
+from rtldavis_experiment_recovery import GROUPS
 from rtldavis_experiment_source import (
     MODULES,
     collect_source,
@@ -308,6 +312,98 @@ class CollectionTests(unittest.TestCase):
         with patch("rtldavis_experiment_discovery.docker_json", side_effect=responses):
             with self.assertRaisesRegex(ValueError, "predates"):
                 namespace["build_configuration"](args)
+
+
+    def test_preserved_package(self):
+        """Collect a portable manifested package with no live Docker access."""
+        first = self.docker_fixture(self.baseline, "a", "2026-12-03T21:00:00Z")
+        second = self.docker_fixture(self.candidate, "b", "2026-12-03T21:00:00Z")
+        responses = [[first[0]], [first[1]], [second[0]], [second[1]]] * 3
+        output = self.root / "evidence"
+        lines = [
+            f"2026-12-03T21:{minute:02d}:00Z RF diagnostics {group} "
+            "interval=300s counters={'accepted_frames': 100}"
+            for minute in (5, 10, 15, 20, 25)
+            for group in GROUPS
+        ]
+        originals = {
+            root: (root / "archive/weewx.sdb").read_bytes()
+            for root in (self.baseline, self.candidate)
+        }
+        argv = [
+            str(COLLECTOR),
+            "--baseline", "baseline",
+            "--candidate", "candidate",
+            "--experiment-id", "test",
+            "--end", "2026-12-03T21:25:00Z",
+            "--preserve-evidence",
+            "--output", str(output),
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch("rtldavis_experiment_discovery.docker_json", side_effect=responses),
+            patch(
+                "rtldavis_experiment_recovery.retrieve_logs",
+                return_value=(lines, {"method": "range", "tail": None}),
+            ),
+        ):
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(COLLECTOR), run_name="__main__")
+        self.assertEqual(result.exception.code, 0)
+        self.assertTrue(verify_manifest(output)["valid"])
+        self.assertEqual(verify_manifest(output)["expected_files"], 7)
+        config = json.loads((output / "experiment.json").read_text(encoding="utf-8"))
+        collection = json.loads((output / "collection.json").read_text(encoding="utf-8"))
+        self.assertTrue(collection["coverage_target_met"])
+        phase = config["phases"][0]
+        self.assertEqual(phase["end"], "2026-12-03T21:25:00+00:00")
+        for role in ("baseline", "candidate"):
+            self.assertEqual(phase[role]["archive"], f"{role}.sdb")
+            self.assertEqual(phase[role]["log"], f"{role}.log")
+            self.assertNotIn("data_dir", phase[role])
+        for root, original in originals.items():
+            self.assertEqual((root / "archive/weewx.sdb").read_bytes(), original)
+        for path in output.iterdir():
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+        relocated = self.root / "relocated"
+        output.rename(relocated)
+        self.assertTrue(verify_manifest(relocated)["valid"])
+
+    def test_changed_receiver_rejected(self):
+        """Reject a receiver identity change during the final provenance check."""
+        namespace = runpy.run_path(str(COLLECTOR))
+        first = self.docker_fixture(self.baseline, "a", "2026-12-03T21:00:00Z")
+        second = self.docker_fixture(self.candidate, "b", "2026-12-03T21:00:00Z")
+        changed = {**first[0], "RestartCount": 1}
+        responses = [[first[0]], [first[1]], [second[0]], [second[1]]] * 2
+        responses.extend([[changed], [first[1]]])
+        args = argparse.Namespace(
+            baseline="baseline", candidate="candidate",
+            baseline_archive=None, candidate_archive=None,
+            baseline_log=None, candidate_log=None,
+            experiment_id="test", phase_id="parallel",
+            start="auto", end="2026-12-03T21:25:00Z",
+        )
+        output = self.root / "evidence"
+        output.mkdir()
+        lines = [
+            f"2026-12-03T21:{minute:02d}:00Z RF diagnostics {group} "
+            "interval=300s counters={'accepted_frames': 100}"
+            for minute in (5, 10, 15, 20, 25)
+            for group in GROUPS
+        ]
+        with (
+            patch("rtldavis_experiment_discovery.docker_json", side_effect=responses),
+            patch(
+                "rtldavis_experiment_recovery.retrieve_logs",
+                return_value=(lines, {"method": "range", "tail": None}),
+            ),
+        ):
+            config, provenance = namespace["build_configuration"](args)
+            with self.assertRaises(ValueError):
+                namespace["preserve_evidence"](args, config, provenance, output)
+        self.assertFalse((output / "manifest.json").exists())
 
 
 if __name__ == "__main__":
