@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "experiment_id": "example-crossover",
+  "mode": "crossover",
+  "thresholds": {
+    "min_matched_intervals": 288,
+    "min_aligned_receiver_peak_mph": 25
+  },
+  "phases": [
+    {
+      "id": "phase-1",
+      "start": "2026-12-01T00:00:00Z",
+      "end": "2026-12-02T00:00:00Z",
+      "interval_minutes": 5,
+      "baseline": {
+        "sdr_serial": "00000915",
+        "driver_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "archive": "./baseline/archive/weewx.sdb",
+        "log": "./logs/phase-1-baseline.log",
+        "data_dir": "./baseline"
+      },
+      "candidate": {
+        "sdr_serial": "00000433",
+        "driver_revision": "cccccccccccccccccccccccccccccccccccccccc",
+        "image_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "archive": "./candidate/archive/weewx.sdb",
+        "log": "./logs/phase-1-candidate.log",
+        "data_dir": "./candidate"
+      }
+    },
+    {
+      "id": "phase-2",
+      "start": "2026-12-03T00:00:00Z",
+      "end": "2026-12-04T00:00:00Z",
+      "interval_minutes": 5,
+      "baseline": {
+        "sdr_serial": "00000433",
+        "driver_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "archive": "./baseline/archive/weewx.sdb",
+        "log": "./logs/phase-2-baseline.log",
+        "data_dir": "./baseline"
+      },
+      "candidate": {
+        "sdr_serial": "00000915",
+        "driver_revision": "cccccccccccccccccccccccccccccccccccccccc",
+        "image_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "archive": "./candidate/archive/weewx.sdb",
+        "log": "./logs/phase-2-candidate.log",
+        "data_dir": "./candidate"
+      }
+    }
+  ]
+}

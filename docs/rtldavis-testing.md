@@ -519,6 +519,105 @@ Run the additional offline regression suite with:
 python3 -W error::ResourceWarning tools/test-rtldavis-diagnostics-comparison.py
 ```
 
+## Experiment evaluation ##
+
+Use the experiment runner to evaluate a fixed parallel test or a
+two-phase SDR crossover against an explicit advisory policy.
+Copy the supplied example and replace its placeholder identities,
+paths and timestamps with the actual experiment metadata.
+
+```bash
+cp test-assets/rtldavis-testing/experiment.json.example experiment.json
+python3 tools/evaluate-rtldavis-experiment.py \
+  --config experiment.json --json experiment-report.json
+```
+
+The version-one JSON configuration requires an experiment ID,
+a mode (parallel or crossover), and ordered, nonoverlapping
+phases. Each phase declares an ID, start and end timestamps with
+explicit UTC offsets, the archive interval in minutes, and baseline
+and candidate receiver objects. Each receiver requires its SDR
+serial, full driver commit SHA, SHA-256 image identity and archive
+path. Optional log and data directory paths enable RF analysis
+and retained capture inventories. Relative paths resolve against
+the configuration file directory.
+
+Record the immutable image digest or local image ID as appropriate,
+and retain separate evidence of how the identity was obtained.
+The runner treats these values as operator declarations; it does
+not inspect containers or verify installed source bytes.
+Crossover mode requires exactly two phases with exchanged SDR
+serials, unchanged software identities for each role and the same
+archive interval. The crossover summary reports equally weighted
+phase RX biases and their difference, not a causal estimate of
+hardware effects.
+
+### Acceptance policy ###
+
+Omitted thresholds use the following defaults. Override individual
+values in the configuration thresholds object before collecting
+evidence, rather than changing the policy to fit results.
+
+| Threshold key | Default |
+| --- | --- |
+| `min_matched_intervals` | 288 |
+| `min_archive_coverage_percent` | 99 |
+| `min_candidate_rx_percent` | 99 |
+| `max_rx_regression_pp` | 0.5 |
+| `min_rf_coverage_percent` | 95 |
+| `max_sync_losses` | 0 |
+| `max_usb_errors` | 0 |
+| `max_capture_write_failures` | 0 |
+| `max_dropped_captures` | 0 |
+| `min_unique_iss_reports` | 100 |
+| `min_aligned_receiver_peak_mph` | 25 |
+| `min_calibration_mae_improvement_percent` | 0 |
+
+The minimum interval count corresponds to 24 hours at a five-minute
+archive interval. RF checks require adequate nominal coverage and
+complete valid counter observations for the relevant groups.
+USB errors aggregate the reported USB fault counters. Observed
+candidate faults can fail even when other evidence is missing;
+baseline faults exceeding policy require review.
+
+Wind evaluation uses the default quality filters described above,
+deduplicated qualified ISS timestamps and the aligned receiver peak
+among those qualified observations. Improvement is measured relative
+to raw MAE; zero raw MAE cannot establish a percentage improvement.
+A peak threshold alone does not establish accuracy throughout a
+high-wind range.
+
+### Interpreting results ###
+
+The advisory verdict is the worst result across checks and phases:
+FAIL, INSUFFICIENT DATA, WARNING, or PASS, in descending severity.
+Favorable measurements can remain insufficient when the required
+sample count or wind range has not been reached. Missing evidence
+must not be interpreted as zero faults. An omitted optional log
+leaves RF evidence unavailable; a supplied nonexistent log path
+is an input error.
+
+The JSON report includes the original configuration, configuration
+SHA-256, effective policy, per-phase comparison data and rule
+results. Output files are created exclusively and never overwritten.
+The configuration hash does not freeze the input archives or logs.
+Save timestamped logs, capture inventories and fixed archive
+snapshots separately when exact reproducibility is required.
+Check log time ranges and summary coverage; Docker can return
+incomplete logs even when its command succeeds.
+
+The runner reads archives without modifying them and does not
+access SDR hardware or perform deployment actions. Exit status
+zero means a report was produced, not that the candidate passed.
+Processing errors return a nonzero status. Review all findings
+before making a production release decision.
+
+Run the offline experiment tests with:
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-experiment.py
+```
+
 ## Upgrading ##
 
 Stop only the testing container before upgrading.
