@@ -339,6 +339,39 @@ def print_report(report):
             for field, summary in result["fields"].items():
                 print(f"  {field}: {json.dumps(summary)}")
 
+    if "rf_diagnostics" in report:
+        print("\n=== RF diagnostic summaries ===")
+        for label, result in report["rf_diagnostics"].items():
+            print(f"{label}:")
+            log = result["log"]
+            if not log["available"]:
+                print("  RF log observations unavailable")
+            for group, summary in log["groups"].items():
+                print(f"  {group}: {json.dumps(summary)}")
+            metadata = {key: value for key, value in log.items() if key != "groups"}
+            print(f"  log_metadata: {json.dumps(metadata)}")
+            print(f"  retained_captures: {json.dumps(result['captures'])}")
+
+
+def add_rf_report(report, baseline_log=None, candidate_log=None,
+                  baseline_data_dir=None, candidate_data_dir=None):
+    """Attach optional RF summaries using the complete archive window."""
+    from rtldavis_rf_comparison import analyze_log, capture_inventory
+
+    window = report["window"]
+    start = parse_time(window["first_archive_end"]) - window["interval_minutes"] * 60
+    end = parse_time(window["last_archive_end"])
+    report["rf_diagnostics"] = {
+        label: {
+            "log": analyze_log(log, start, end),
+            "captures": capture_inventory(data_dir, start, end),
+        }
+        for label, log, data_dir in (
+            ("baseline", baseline_log, baseline_data_dir),
+            ("candidate", candidate_log, candidate_data_dir),
+        )
+    }
+
 
 def write_csv(path, report):
     """Export observation summaries, refusing to overwrite existing files."""
@@ -396,6 +429,10 @@ def main():
     parser.add_argument("--min-history-span", type=float, default=590)
     parser.add_argument("--max-iss-age", type=float, default=120)
     parser.add_argument("--min-iss-samples", type=int, default=180)
+    parser.add_argument("--baseline-log", type=Path)
+    parser.add_argument("--candidate-log", type=Path)
+    parser.add_argument("--baseline-data-dir", type=Path)
+    parser.add_argument("--candidate-data-dir", type=Path)
     args = parser.parse_args()
     try:
         end = args.end
@@ -413,6 +450,12 @@ def main():
             max_iss_age=args.max_iss_age,
             min_iss_samples=args.min_iss_samples,
         )
+        if any((args.baseline_log, args.candidate_log,
+                args.baseline_data_dir, args.candidate_data_dir)):
+            add_rf_report(
+                report, args.baseline_log, args.candidate_log,
+                args.baseline_data_dir, args.candidate_data_dir,
+            )
         print_report(report)
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
