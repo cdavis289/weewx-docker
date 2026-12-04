@@ -65,7 +65,7 @@ jobs:
     name: Lint
     permissions:
       contents: read
-    uses: cdavis289/reusable-workflows/.github/workflows/common-lint.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77  # fork based on v4.2.0
+    uses: cdavis289/reusable-workflows/.github/workflows/common-lint.yml@d523f6be30f146dd326608869e9652cf86f233e4  # fork based on v4.2.0
 
   build:
     name: Build and Publish Container
