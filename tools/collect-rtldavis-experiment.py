@@ -80,7 +80,13 @@ def build_configuration(args):
     verify_receiver_settings(baseline, candidate)
     if Path(baseline["archive"]).samefile(candidate["archive"]):
         raise ValueError("Receivers must use different archive files")
-    start = timestamp(args.start)
+    selected_start = args.start
+    if selected_start == "auto":
+        selected_start = max(
+            (info["started_at"] for info in receivers.values()),
+            key=timestamp,
+        )
+    start = timestamp(selected_start)
     for role, info in receivers.items():
         if start < timestamp(info["started_at"]):
             raise ValueError(
@@ -88,7 +94,7 @@ def build_configuration(args):
             )
     interval = baseline["interval_minutes"]
     end = evaluation_boundary(
-        args.start,
+        selected_start,
         baseline["archive_latest_epoch"],
         candidate["archive_latest_epoch"],
         interval,
@@ -101,7 +107,7 @@ def build_configuration(args):
         end_capped = False
     phase = {
         "id": args.phase_id,
-        "start": args.start,
+        "start": selected_start,
         "end": end,
         "interval_minutes": interval,
         **{
@@ -134,6 +140,7 @@ def build_configuration(args):
         "schema_version": 1,
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "requested_start": args.start,
+        "selected_start": selected_start,
         "requested_end": args.end,
         "selected_end": end,
         "requested_end_capped_or_aligned": end_capped,
@@ -159,7 +166,10 @@ def main():
         parser.add_argument(f"--{role}-log")
     parser.add_argument("--experiment-id", required=True)
     parser.add_argument("--phase-id", default="parallel")
-    parser.add_argument("--start", required=True)
+    parser.add_argument(
+        "--start", default="auto",
+        help="Explicit offset-bearing timestamp or auto (default)",
+    )
     parser.add_argument("--end")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
@@ -186,6 +196,7 @@ def main():
         return 1
     print(f"Experiment configuration: {output / 'experiment.json'}")
     print(f"Observed provenance: {output / 'provenance.json'}")
+    print(f"Selected start: {provenance['selected_start']}")
     print(f"Selected end: {provenance['selected_end']}")
     print("Metadata only; no archive snapshots or log collection performed.")
     return 0
