@@ -24,9 +24,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # tag=v7.0.0
 
-      - name: Validate vendored driver and updater
+      - name: Validate driver sources and build tooling
         run: |
           python3 tools/test-rtldavis-updater.py
+          python3 tools/test-rtldavis-candidate.py
           python3 tools/validate-rtldavis.py
 
       - name: Log in to GHCR

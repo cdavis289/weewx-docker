@@ -388,6 +388,92 @@ summaries, database persistence and startup rejection behavior.
 
 Physical receiver operation requires separate hardware validation.
 
+## Building driver candidates ##
+
+The local candidate builder layers eight standalone driver modules
+on an existing digest-pinned testing image. It does not modify the
+production Dockerfile, vendored driver, or source checkout.
+
+Run the following from the weewx-docker repository root. A local
+checkout of the Python driver, Git, Python, Docker with BuildKit,
+and jq are required for these examples.
+
+```bash
+DRIVER="$HOME/docker/weewx-rtldavis-py"
+IMAGE=ghcr.io/cdavis289/weewx-rtldavis-test
+
+git -C "$DRIVER" fetch origin main
+
+BASE="$IMAGE@$(docker buildx imagetools inspect \
+  "$IMAGE:develop" \
+  --format '{{json .Manifest}}' | jq -er '.digest')"
+
+python3 tools/build-rtldavis-candidate.py \
+  --source "$DRIVER" --ref origin/main --base "$BASE"
+```
+
+The ref can be a locally available branch, tag or commit SHA.
+The builder resolves it to an immutable Git commit and reads
+the committed blobs, ignoring local modifications. Save the
+full commit and base digest for subsequent comparisons.
+
+For rapid local development, explicitly select working-tree mode:
+
+```bash
+python3 tools/build-rtldavis-candidate.py \
+  --source "$DRIVER" --working-tree --base "$BASE"
+```
+
+Working-tree mode records HEAD and snapshots the exact module
+bytes, including uncommitted changes. Do not edit the source
+while the snapshot is being created. Preserve a commit or patch
+containing those changes if the image must be rebuilt later.
+
+The builder rejects missing, additional and symbolic-link modules,
+invalid Python syntax, invalid versions, unpinned bases and bases
+with incorrect runtime metadata. It does not apply the production
+hardware-name patch or normalize source whitespace.
+
+Each candidate has a local tag of the form
+`weewx-rtldavis-candidate:<commit-prefix>-<manifest-hash-prefix>`.
+Identical source bytes, source mode, revision and base digest
+produce the same manifest and tag with this builder version.
+This does not guarantee identical image or attestation digests.
+
+The embedded manifest is available at
+`/opt/weewx-testing/candidate-source-manifest.json`.
+For example, set CANDIDATE to the tag printed by the builder:
+
+```bash
+docker run --rm --network none --entrypoint cat "$CANDIDATE" \
+  /opt/weewx-testing/candidate-source-manifest.json
+```
+
+The builder automatically runs offline smoke tests using a
+disposable volume and no USB devices. A failed smoke test
+may leave a local image; use only successfully validated images.
+Run the source regression suite independently with:
+
+```bash
+python3 tools/test-rtldavis-candidate.py
+```
+
+Candidates are local development images, not approved production
+releases. They are not automatically published, scanned, or
+covered by the published base image's security attestations.
+Only build and run source that you trust.
+
+To deploy a validated candidate, use its printed image tag as
+RTL_DAVIS_TEST_IMAGE with the testing Compose configuration.
+Use a separate testing project, data directory and available
+SDR. Stop the intended testing service before replacing it.
+Never reuse the production archive or an SDR assigned to another
+running receiver. Review the candidate's configuration and
+database requirements before enabling optional observations.
+
+Offline smoke tests do not establish RF reception, gust accuracy
+or the behavior of newly added driver options.
+
 ## Security ##
 
 Published testing images are built for AMD64 and ARM64.
