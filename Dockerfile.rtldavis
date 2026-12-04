@@ -178,6 +178,80 @@ fi
 backup_dir="$(mktemp -d)"
 trap 'rm -rf "$backup_dir"' EXIT
 
+# Validate chart configuration before replacing installed extensions.
+# Preserve valid custom charts and recover empty configurations.
+active_charts="/data/skins/new-belchertown/charts.conf"
+override_charts="$skin_override_dir/charts.conf"
+bundled_skin="/opt/weewx-extensions/weewx-belchertown-new/new-belchertown"
+bundled_charts="$bundled_skin/charts.conf.example"
+
+validate_charts() {
+  /opt/venv/bin/python - "$1" <<'PYTHON'
+import sys
+from pathlib import Path
+
+from configobj import ConfigObj
+
+path = Path(sys.argv[1])
+
+try:
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected a regular configuration file")
+
+    config = ConfigObj(str(path), file_error=True)
+
+    if not config.sections:
+        raise ValueError("No chart groups defined")
+
+except Exception as exc:
+    print(f"ERROR: Invalid Belchertown chart configuration {path}: {exc}",
+          file=sys.stderr)
+    sys.exit(1)
+PYTHON
+}
+
+recover_empty_charts=false
+
+if [ -e "$active_charts" ] || [ -L "$active_charts" ]; then
+  if [ ! -f "$active_charts" ] || [ -L "$active_charts" ]; then
+    echo "ERROR: Existing Belchertown charts.conf must be a regular file." >&2
+    exit 1
+  fi
+
+  if grep -q '[^[:space:]]' "$active_charts"; then
+    validate_charts "$active_charts"
+    echo "Preserving existing custom Belchertown charts.conf"
+    cp "$active_charts" "$backup_dir/charts.conf"
+  elif [ -r "$active_charts" ]; then
+    recover_empty_charts=true
+  else
+    echo "ERROR: Cannot read existing Belchertown charts.conf." >&2
+    exit 1
+  fi
+fi
+
+if [ ! -f "$backup_dir/charts.conf" ]; then
+  if [ -e "$override_charts" ]; then
+    selected_charts="$override_charts"
+  elif [ -e "$bundled_skin/charts.conf" ]; then
+    selected_charts="$bundled_skin/charts.conf"
+  else
+    selected_charts="$bundled_charts"
+  fi
+
+  validate_charts "$selected_charts"
+  cp "$selected_charts" "$backup_dir/charts.conf"
+fi
+
+if [ "$recover_empty_charts" = true ]; then
+  recovery_dir="/data/skin-backups/new-belchertown"
+  mkdir -p "$recovery_dir"
+  recovery_file="$(mktemp "$recovery_dir/charts.conf.empty.XXXXXXXX")"
+  cp "$active_charts" "$recovery_file"
+  echo "WARNING: Empty Belchertown charts.conf backed up to $recovery_file"
+  echo "Recovering Belchertown charts.conf from a valid configuration"
+fi
+
 echo "Installing/updating weewx-rtldavis driver into /data/bin/user/rtldavis.py"
 cp /opt/weewx-extensions/weewx-rtldavis/rtldavis*.py /data/bin/user/
 
@@ -196,11 +270,6 @@ fi
 echo "Installing patched WeeWX MQTT extension into /data/bin/user/mqtt.py"
 cp /opt/weewx-extensions/weewx-mqtt/mqtt.py /data/bin/user/mqtt.py
 
-if [ -f /data/skins/new-belchertown/charts.conf ]; then
-  echo "Preserving existing custom Belchertown charts.conf"
-  cp /data/skins/new-belchertown/charts.conf "$backup_dir/charts.conf"
-fi
-
 echo "Installing/updating Belchertown New skin into /data/skins/new-belchertown"
 rm -rf /data/skins/new-belchertown
 mkdir -p /data/skins/new-belchertown
@@ -214,12 +283,7 @@ if [ -d "$skin_override_dir" ]; then
     /data/skins/new-belchertown/
 fi
 
-if [ -f "$backup_dir/charts.conf" ]; then
-  cp "$backup_dir/charts.conf" /data/skins/new-belchertown/charts.conf
-elif [ ! -f /data/skins/new-belchertown/charts.conf ] && [ -f /data/skins/new-belchertown/charts.conf.example ]; then
-  echo "Creating initial Belchertown charts.conf from charts.conf.example"
-  cp /data/skins/new-belchertown/charts.conf.example /data/skins/new-belchertown/charts.conf
-fi
+cp "$backup_dir/charts.conf" /data/skins/new-belchertown/charts.conf
 
 echo "Installing/updating Belchertown New Python extension into /data/bin/user/new_belchertown.py"
 cp /opt/weewx-extensions/weewx-belchertown-new/bin/user/new_belchertown.py /data/bin/user/new_belchertown.py

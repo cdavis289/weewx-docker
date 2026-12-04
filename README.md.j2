@@ -84,8 +84,20 @@ for the complete configuration reference.
 
 The image copies its vendored driver and MQTT extension files to
 `/data/bin/user` at startup and installs the Belchertown New skin under
-`/data/skins/new-belchertown`. An existing `charts.conf` is preserved;
-other files at these paths may be replaced. Back up `/data` before
+`/data/skins/new-belchertown`. Existing valid chart configurations are
+preserved byte-for-byte. Missing chart configurations are initialized
+from a persistent chart override, if present, or the bundled default.
+
+Empty or whitespace-only chart configurations are backed up under
+`/data/skin-backups/new-belchertown` and replaced with a valid
+configuration. Malformed configurations or configurations without
+chart groups are rejected before installed extension files are replaced.
+
+A valid existing `charts.conf` takes precedence over a persistent
+chart override. Validation checks configuration syntax and the presence
+of chart groups, not every chart option or report setting.
+
+Other files at these paths may be replaced. Back up `/data` before
 upgrading. The bundled services still need configuration for your
 broker, topics, credentials and reports. See
 [RTL-Davis production maintenance](docs/rtldavis-production.md).
