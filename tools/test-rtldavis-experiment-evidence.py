@@ -74,7 +74,9 @@ class EvidenceTests(unittest.TestCase):
             db.execute("INSERT INTO archive VALUES (1796333700, 5, 1)")
             db.commit()
         with closing(sqlite3.connect(destination)) as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM archive").fetchone(), (1,))
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM archive").fetchone(), (1,)
+            )
 
     def test_snapshot_exclusive(self):
         """Never overwrite a prior snapshot or its source."""
@@ -184,9 +186,7 @@ class EvidenceTests(unittest.TestCase):
         with patch("rtldavis_experiment_logs.subprocess.Popen") as popen:
             with self.assertRaises(ValueError):
                 retrieve_logs("--help", START, END)
-            with patch(
-                "rtldavis_experiment_logs.shutil.which", return_value="/bin/sh"
-            ):
+            with patch("rtldavis_experiment_logs.shutil.which", return_value="/bin/sh"):
                 with self.assertRaises(ValueError):
                     retrieve_logs(CONTAINER, START, END, tail=100001)
             popen.assert_not_called()
@@ -199,9 +199,10 @@ class EvidenceTests(unittest.TestCase):
         process.returncode = 0
 
         def fake_popen(command, stdout, stderr):
-            self.assertEqual(command[1:], [
-                "logs", "--timestamps", "--until", END, "--since", START, CONTAINER
-            ])
+            self.assertEqual(
+                command[1:],
+                ["logs", "--timestamps", "--until", END, "--since", START, CONTAINER],
+            )
             stdout.write((START + " excluded\n" + END + " included\n").encode())
             stderr.write(b"invalid log line\n")
             return process
@@ -239,9 +240,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(verify_manifest(relocated)["valid"])
         with self.assertRaises(FileExistsError):
             create_manifest(relocated)
-        self.assertEqual(
-            (relocated / "manifest.json").stat().st_mode & 0o777, 0o600
-        )
+        self.assertEqual((relocated / "manifest.json").stat().st_mode & 0o777, 0o600)
 
     def test_manifest_symlink(self):
         """Reject symbolic links rather than fingerprint external content."""

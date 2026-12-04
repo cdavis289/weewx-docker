@@ -777,7 +777,6 @@ Run the additional offline evidence regression suite with:
 python3 -W error::ResourceWarning tools/test-rtldavis-experiment-evidence.py
 ```
 
-
 ## Upgrading ##
 
 Stop only the testing container before upgrading.

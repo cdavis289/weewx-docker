@@ -313,7 +313,6 @@ class CollectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "predates"):
                 namespace["build_configuration"](args)
 
-
     def test_preserved_package(self):
         """Collect a portable manifested package with no live Docker access."""
         first = self.docker_fixture(self.baseline, "a", "2026-12-03T21:00:00Z")
@@ -332,12 +331,17 @@ class CollectionTests(unittest.TestCase):
         }
         argv = [
             str(COLLECTOR),
-            "--baseline", "baseline",
-            "--candidate", "candidate",
-            "--experiment-id", "test",
-            "--end", "2026-12-03T21:25:00Z",
+            "--baseline",
+            "baseline",
+            "--candidate",
+            "candidate",
+            "--experiment-id",
+            "test",
+            "--end",
+            "2026-12-03T21:25:00Z",
             "--preserve-evidence",
-            "--output", str(output),
+            "--output",
+            str(output),
         ]
         with (
             patch.object(sys, "argv", argv),
@@ -353,7 +357,9 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(verify_manifest(output)["valid"])
         self.assertEqual(verify_manifest(output)["expected_files"], 7)
         config = json.loads((output / "experiment.json").read_text(encoding="utf-8"))
-        collection = json.loads((output / "collection.json").read_text(encoding="utf-8"))
+        collection = json.loads(
+            (output / "collection.json").read_text(encoding="utf-8")
+        )
         self.assertTrue(collection["coverage_target_met"])
         phase = config["phases"][0]
         self.assertEqual(phase["end"], "2026-12-03T21:25:00+00:00")
@@ -379,11 +385,16 @@ class CollectionTests(unittest.TestCase):
         responses = [[first[0]], [first[1]], [second[0]], [second[1]]] * 2
         responses.extend([[changed], [first[1]]])
         args = argparse.Namespace(
-            baseline="baseline", candidate="candidate",
-            baseline_archive=None, candidate_archive=None,
-            baseline_log=None, candidate_log=None,
-            experiment_id="test", phase_id="parallel",
-            start="auto", end="2026-12-03T21:25:00Z",
+            baseline="baseline",
+            candidate="candidate",
+            baseline_archive=None,
+            candidate_archive=None,
+            baseline_log=None,
+            candidate_log=None,
+            experiment_id="test",
+            phase_id="parallel",
+            start="auto",
+            end="2026-12-03T21:25:00Z",
         )
         output = self.root / "evidence"
         output.mkdir()
