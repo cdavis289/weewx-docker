@@ -1,0 +1,130 @@
+"""Merge bounded log retrievals and explicitly supplied historical evidence."""
+
+import math
+from pathlib import Path
+import tempfile
+
+from rtldavis_experiment_config import timestamp
+from rtldavis_experiment_logs import MAX_BYTES, retrieve_logs
+from rtldavis_rf_comparison import analyze_log, log_timestamp
+
+GROUPS = (
+    "receiver", "radio", "demodulator", "frame",
+    "receiver_storage", "gust_storage",
+)
+TAILS = (5000, 25000, 100000)
+
+
+def coverage(path, lower, upper, target):
+    """Summarize collection coverage without replacing acceptance policy."""
+    report = analyze_log(path, lower, upper)
+    groups = {
+        name: report["groups"].get(name, {}).get("nominal_coverage_percent") or 0
+        for name in GROUPS
+    }
+    anomalies = {
+        key: report[key]
+        for key in (
+            "malformed_lines", "overlapping_summaries",
+            "negative_counter_deltas", "duplicate_summaries",
+        )
+    }
+    return {
+        "coverage_percent": groups,
+        "minimum_coverage_percent": min(groups.values()),
+        "anomalies": anomalies,
+        "target_met": min(groups.values()) >= target and not any(anomalies.values()),
+    }
+
+
+def historical_records(path, lower, upper):
+    """Read explicitly supplied bounded historical evidence."""
+    path = Path(path).resolve(strict=True)
+    if not path.is_file() or path.stat().st_size > MAX_BYTES:
+        raise ValueError("Historical log must be a regular file within size limit")
+    records = set()
+    unparsed = 0
+    total = 0
+    with path.open("rb") as stream:
+        for raw in stream:
+            total += len(raw)
+            if total > MAX_BYTES:
+                raise ValueError("Historical log exceeded size limit")
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            try:
+                epoch = log_timestamp(line)
+            except (ValueError, IndexError, OverflowError):
+                unparsed += 1
+                continue
+            if lower < epoch <= upper:
+                records.add(line)
+    return records, {
+        "method": "historical",
+        "source": str(path),
+        "output_bytes": total,
+        "unparsed_lines": unparsed,
+        "retained_lines": len(records),
+    }
+
+
+def collect_logs(container_id, start, end, destination, historical=None,
+                 target=95.0):
+    """Preserve useful records across non-monotonic retrieval attempts.
+
+    Historical inputs are operator-supplied, not authenticated container logs.
+    The destination is new and is never overwritten.
+    """
+    if not math.isfinite(target) or not 0 < target <= 100:
+        raise ValueError("Invalid coverage target")
+    lower, upper = timestamp(start), timestamp(end)
+    if lower >= upper:
+        raise ValueError("Invalid collection window")
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    records = set()
+    attempts = []
+    retained_bytes = 0
+    with tempfile.TemporaryDirectory() as directory:
+        scratch = Path(directory) / "merged.log"
+
+        def merge(new, metadata):
+            nonlocal retained_bytes
+            unique = new - records
+            size = sum(len(line.encode("utf-8")) + 1 for line in unique)
+            if retained_bytes + size > MAX_BYTES:
+                raise ValueError("Merged log exceeded size limit")
+            records.update(unique)
+            retained_bytes += size
+            ordered = sorted(records, key=lambda line: (log_timestamp(line), line))
+            with scratch.open("w", encoding="utf-8") as stream:
+                for line in ordered:
+                    stream.write(line + "\n")
+            result = coverage(scratch, lower, upper, target)
+            attempts.append({
+                **metadata, "new_unique_lines": len(unique), "merged": result,
+            })
+            return result
+
+        new, metadata = retrieve_logs(container_id, start, end)
+        result = merge(set(new), metadata)
+        if historical is not None:
+            new, metadata = historical_records(historical, lower, upper)
+            result = merge(new, metadata)
+        for tail in TAILS:
+            if result["target_met"]:
+                break
+            new, metadata = retrieve_logs(container_id, start, end, tail=tail)
+            result = merge(set(new), metadata)
+        with destination.open("x", encoding="utf-8") as stream:
+            with scratch.open(encoding="utf-8") as source:
+                for line in source:
+                    stream.write(line)
+    return {
+        "path": str(destination),
+        "target_percent": target,
+        "attempts": attempts,
+        "retained_lines": len(records),
+        "retained_bytes": retained_bytes,
+        "final": result,
+    }
