@@ -85,6 +85,29 @@ assert ctypes.util.find_library(\"rtlsdr\")
 '
 
 echo
+echo "=== MQTT DEPENDENCY ISOLATION ==="
+
+run_python << 'PYTHON'
+import importlib.util
+from importlib.metadata import PackageNotFoundError, version
+
+for package in ("paho-mqtt", "weewx-home-assistant"):
+    try:
+        installed = version(package)
+    except PackageNotFoundError:
+        print(f"PASS: {package} not installed")
+    else:
+        raise AssertionError(
+            f"Unexpected testing dependency: {package} {installed}"
+        )
+
+assert importlib.util.find_spec("paho") is None
+assert importlib.util.find_spec("weewx_ha") is None
+
+print("PASS: MQTT runtime dependencies excluded")
+PYTHON
+
+echo
 echo "=== DATABASE INITIALIZATION ==="
 
 run_test --init-only

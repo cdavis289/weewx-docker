@@ -79,6 +79,14 @@ CMD []
 # Production remains the default build target.
 FROM receiver-base AS production
 
+# Install MQTT runtime dependencies into the image virtual environment.
+# Do not rely on packages installed in the persistent /data directory.
+ARG PAHO_MQTT_VERSION=2.1.0
+
+RUN env -u PIP_TARGET /opt/venv/bin/python -m pip install --no-cache-dir "paho-mqtt==${PAHO_MQTT_VERSION}" \
+ && /opt/venv/bin/python -m pip check \
+ && /opt/venv/bin/python -c 'import paho.mqtt.client'
+
 # Vendor MQTTSubscribe into the image.
 # This preserves the manually installed service across image rebuilds.
 ARG MQTT_SUBSCRIBE_VERSION=3.0.0

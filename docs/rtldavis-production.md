@@ -77,6 +77,70 @@ It cannot establish physical USB reception. Test a candidate on a
 spare receiver or after the current production comparison ends, without
 sharing the live database or USB dongle with another receiver.
 
+## MQTT runtime dependencies ##
+
+The RTL-Davis production image includes Paho MQTT in its application
+virtual environment under `/opt/venv`. MQTTSubscribe and the bundled
+MQTT publishing extension do not require a manually installed Paho MQTT
+package in the persistent data directory.
+
+The testing image excludes Paho MQTT and the production MQTT extensions.
+The general-purpose WeeWX base image remains unchanged.
+
+### Existing persistent installations ###
+
+Earlier installations may contain manually installed packages under
+`/data/lib/python/site-packages`. This directory is included in
+`PYTHONPATH`, so persistent packages can take precedence over packages
+provided by the image.
+
+The production entrypoint does not automatically uninstall or delete
+persistent packages. Other installed extensions may depend on them.
+
+Before removing redundant or unused packages:
+
+1. Inventory installed packages, their locations and reverse dependencies.
+1. Inspect the active WeeWX services and report configuration.
+1. Back up the persistent Python package directory outside the active
+   data mount, preserving ownership and permissions.
+1. Test the proposed cleanup using a disposable data directory and the
+   intended production image.
+1. Verify dependency consistency, required module imports and package
+   installation locations.
+1. Stop the production container before changing persistent packages.
+1. Quarantine only the packages verified to be redundant or unused.
+1. Recreate the container using the validated production image.
+1. Verify weather acquisition, archive records, MQTT publishing,
+   MQTT subscriptions and report generation.
+
+A persistent Paho MQTT installation may be removed after confirming that
+the replacement image provides a compatible version.
+
+Unused Home Assistant integration packages and their dependencies may
+also be removed if no active extension requires them. Do not remove
+packages solely because they have no declared reverse dependencies;
+manually installed WeeWX extensions may import them directly.
+
+### Legacy skin cleanup ###
+
+Inactive third-party skins, user modules, installer registrations and
+obsolete backup files may be archived after verifying that no active
+report or service references them.
+
+Preserve custom chart configurations and other user modifications.
+Avoid using an extension uninstaller when legacy and active extensions
+may share files or configuration entries.
+
+### Rollback ###
+
+Retain the previous image and the original persistent package directory.
+If cleanup causes a runtime regression, stop the container, restore the
+quarantined files and recreate the container using the previous image.
+
+Persistent dependency cleanup does not require an archive schema change.
+Do not restore an older weather database solely to reverse a package
+cleanup, as this could discard newly collected records.
+
 ## Deployment ##
 
 Complete live receiver validation before publishing the first
