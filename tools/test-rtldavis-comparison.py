@@ -30,14 +30,10 @@ class ComparisonTests(unittest.TestCase):
             connection.execute(  # nosec B608
                 "CREATE TABLE archive (dateTime INTEGER PRIMARY KEY, "
                 "usUnits INTEGER, interval INTEGER, rxCheckPercent REAL, "
-                "outTemp REAL, windSpeed REAL, windDir REAL, rain REAL"
-                + extra
-                + ")"
+                "outTemp REAL, windSpeed REAL, windDir REAL, rain REAL" + extra + ")"
             )
-            connection.executemany(  # nosec B608
-                "INSERT INTO archive VALUES ("
-                + ",".join("?" for _ in rows[0])
-                + ")",
+            connection.executemany(
+                "INSERT INTO archive VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 rows,
             )
 

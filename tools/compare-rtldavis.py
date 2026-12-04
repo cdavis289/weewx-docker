@@ -57,18 +57,15 @@ def open_archive(path):
 
 def read_archive(connection, start, end, interval):
     """Read the requested window and validate its archive metadata."""
-    columns = {
-        row["name"]
-        for row in connection.execute("PRAGMA table_info(archive)")
-    }
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(archive)")}
     if REQUIRED - columns:
         raise ValueError("Missing required archive metadata columns")
     fields = [field for field in FIELDS if field in columns]
     # All identifiers originate from the fixed internal allowlist.
     selection = ", ".join(["dateTime", "usUnits", "interval", *fields])
     records = {}
-    for row in connection.execute(  # nosec B608
-        f"SELECT {selection} FROM archive WHERE dateTime > ? AND dateTime <= ? "
+    for row in connection.execute(
+        f"SELECT {selection} FROM archive WHERE dateTime > ? AND dateTime <= ? "  # nosec B608
         "ORDER BY dateTime",
         (start, end),
     ):
@@ -156,12 +153,16 @@ def compare_field(field, baseline, candidate):
     for label, values in (("baseline", baseline), ("candidate", candidate)):
         result[label] = {
             "supported": values is not None,
-            "null": None if values is None else sum(
-                value is None for value in values.values()
+            "null": (
+                None
+                if values is None
+                else sum(value is None for value in values.values())
             ),
-            **describe([] if values is None else [
-                value for value in values.values() if value is not None
-            ]),
+            **describe(
+                []
+                if values is None
+                else [value for value in values.values() if value is not None]
+            ),
         }
     pairs = []
     if baseline is not None and candidate is not None:
@@ -261,7 +262,9 @@ def latest_common_end(baseline, candidate):
     latest = []
     for path in (baseline, candidate):
         with closing(open_archive(path)) as connection:
-            value = connection.execute("SELECT MAX(dateTime) FROM archive").fetchone()[0]
+            value = connection.execute("SELECT MAX(dateTime) FROM archive").fetchone()[
+                0
+            ]
         if value is None:
             raise ValueError(f"Empty archive: {path}")
         latest.append(value)
@@ -300,21 +303,40 @@ def write_csv(path, report):
     """Export observation summaries, refusing to overwrite existing files."""
     with Path(path).open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow([
-            "field", "unit", "baseline_supported", "candidate_supported",
-            "baseline_null", "candidate_null", "matched_count",
-            "baseline_matched_mean", "candidate_matched_mean",
-            "bias", "mae", "max_abs_difference",
-        ])
+        writer.writerow(
+            [
+                "field",
+                "unit",
+                "baseline_supported",
+                "candidate_supported",
+                "baseline_null",
+                "candidate_null",
+                "matched_count",
+                "baseline_matched_mean",
+                "candidate_matched_mean",
+                "bias",
+                "mae",
+                "max_abs_difference",
+            ]
+        )
         for field, item in report["observations"].items():
             matched = item["matched"]
-            writer.writerow([
-                field, item["unit"], item["baseline"]["supported"],
-                item["candidate"]["supported"], item["baseline"]["null"],
-                item["candidate"]["null"], matched["count"],
-                matched["baseline_mean"], matched["candidate_mean"],
-                matched["bias"], matched["mae"], matched["max_abs_difference"],
-            ])
+            writer.writerow(
+                [
+                    field,
+                    item["unit"],
+                    item["baseline"]["supported"],
+                    item["candidate"]["supported"],
+                    item["baseline"]["null"],
+                    item["candidate"]["null"],
+                    matched["count"],
+                    matched["baseline_mean"],
+                    matched["candidate_mean"],
+                    matched["bias"],
+                    matched["mae"],
+                    matched["max_abs_difference"],
+                ]
+            )
 
 
 def main():
