@@ -691,6 +691,93 @@ Run the offline collector regression tests with:
 python3 -W error::ResourceWarning tools/test-rtldavis-experiment-collection.py
 ```
 
+## Preserving experiment evidence ##
+
+Add the preserve-evidence option to the collector to save independent
+consistent SQLite backups, bounded timestamped diagnostic logs,
+observed capture inventories and a SHA-256 evidence manifest.
+
+```bash
+python3 tools/collect-rtldavis-experiment.py \
+  --baseline weewx \
+  --candidate weewx-rtldavis-test \
+  --experiment-id receiver-comparison \
+  --start auto \
+  --preserve-evidence \
+  --output experiment-evidence
+```
+
+Use a new output directory with an existing parent. For repeat
+collection of the same experiment, retain the exact original start
+timestamp and choose a new output directory each time.
+
+The common evaluation end is fixed before collection. Each archive
+backup uses SQLite's online backup API with a read-only source.
+Snapshots are independently consistent, not simultaneous, and can
+contain rows outside the evaluation window. The evaluator restricts
+its queries to the configured window.
+
+The collector first retrieves timestamped Docker logs for the
+requested range. If provided, baseline-log and candidate-log are
+merged as operator-supplied historical evidence. When the coverage
+target is not met, bounded tail requests of 5000, 25000 and 100000
+lines are attempted in order. Useful records from earlier attempts
+are retained. Equivalent UTC fractional timestamp padding is
+normalized without rounding nanosecond text; differing message
+content is preserved. Each retrieval and the merged log have a
+32 MiB retained-output limit. The subprocess output size is
+monitored, not enforced as a strict temporary disk quota.
+
+Nominal coverage is assessed across all six RF summary groups.
+Collection reports include retrieval attempts, anomaly counts and
+coverage over the evaluator's aligned window. A coverage warning
+does not invalidate the saved files, but incomplete evidence must
+not be treated as proof of zero receiver faults. Docker log
+rotation, corruption or retrieval errors can limit recoverability.
+Historical inputs are not authenticated container logs.
+
+The package contains experiment.json, provenance.json,
+collection.json, baseline.sdb, candidate.sdb, baseline.log,
+candidate.log and manifest.json. The generated experiment config
+uses relative paths to the saved archives and logs. Capture
+inventories are point-in-time observations in collection.json,
+not copies of the underlying captures; the evaluator does not
+yet consume these saved inventories directly.
+
+The output directory and files are created with owner-only
+permissions. Failed collection may leave a partial directory.
+Use only successfully completed packages with a valid manifest.
+Do not add evaluation reports inside the manifested directory.
+
+```bash
+python3 tools/evaluate-rtldavis-experiment.py \
+  --config experiment-evidence/experiment.json \
+  --json experiment-evidence-evaluation.json
+```
+
+Verify the saved evidence after evaluation:
+
+```bash
+PYTHONPATH=tools python3 -c '
+from rtldavis_experiment_manifest import verify_manifest
+result = verify_manifest("experiment-evidence")
+print(result)
+raise SystemExit(0 if result["valid"] else 1)
+'
+```
+
+The manifest detects changed, missing and unexpected regular files.
+It is not a signed attestation or a guarantee of complete historical
+evidence. Keep the manifest and evidence together in trusted storage.
+The collector does not restart either receiver or access SDR hardware.
+
+Run the additional offline evidence regression suite with:
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-experiment-evidence.py
+```
+
+
 ## Upgrading ##
 
 Stop only the testing container before upgrading.
