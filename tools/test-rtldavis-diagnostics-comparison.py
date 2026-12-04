@@ -1,0 +1,204 @@
+"""Offline tests for extended wind and RF diagnostic comparisons."""
+
+from pathlib import Path
+import statistics
+import tempfile
+import unittest
+
+from rtldavis_rf_comparison import analyze_log, capture_inventory
+from rtldavis_wind_comparison import WIND_FIELDS, analyze, calibration
+
+
+def normalize(field, value, units):
+    """Identity conversion for US-unit synthetic fixtures."""
+    return value
+
+
+def describe(values):
+    """Minimal statistics callback for synthetic fixtures."""
+    return {"count": len(values), "mean": statistics.fmean(values) if values else None}
+
+
+def wind_row(timestamp=540, age=60, span=599, samples=198):
+    """Construct a complete wind validation observation."""
+    return {
+        "usUnits": 1,
+        "windGust10": 10,
+        "windGust10Raw": 9,
+        "windGust10RxAtIss": 10.5,
+        "windGust10Rx": 12,
+        "windGust10Timestamp": timestamp,
+        "windGust10Age": age,
+        "windGust10RxSpanAtIss": span,
+        "windGust10RxSamplesAtIss": samples,
+    }
+
+
+class WindTests(unittest.TestCase):
+    """Verify calibration and archive quality analysis."""
+
+    def test_calibration(self):
+        """Compare paired errors with the same receiver reference."""
+        rows = [
+            {"windGust10Raw": 9, "windGust10": 10, "windGust10RxAtIss": 10},
+            {"windGust10Raw": 9, "windGust10": 10, "windGust10RxAtIss": 9},
+            {"windGust10Raw": 9, "windGust10": 9, "windGust10RxAtIss": 10},
+        ]
+        result = calibration(rows)
+        self.assertEqual(result["improved"], 1)
+        self.assertEqual(result["degraded"], 1)
+        self.assertEqual(result["equal"], 1)
+        self.assertAlmostEqual(result["raw"]["mae"], 2 / 3)
+        self.assertAlmostEqual(result["corrected"]["mae"], 2 / 3)
+
+    def test_quality(self):
+        """Separate warm-up, stale and missing metadata."""
+        records = {
+            600: wind_row(),
+            900: wind_row(840, span=330, samples=109),
+            1200: wind_row(1000, age=200),
+            1500: wind_row(1510),
+            1800: wind_row(1740, samples=None),
+        }
+        result = analyze(WIND_FIELDS, records, normalize, describe)
+        self.assertEqual(result["all_pairs"]["raw"]["count"], 5)
+        self.assertEqual(result["quality_filtered"]["raw"]["count"], 1)
+        self.assertEqual(result["excluded_pairs"], 4)
+        self.assertEqual(result["quality_flags"], {
+            "missing_metadata": 1,
+            "short_history": 1,
+            "low_sample_count": 1,
+            "stale_or_negative_age": 1,
+            "invalid_timestamp": 1,
+        })
+
+    def test_duplicate_iss(self):
+        """Do not count repeated qualified report timestamps twice."""
+        records = {600: wind_row(), 660: wind_row(age=120)}
+        result = analyze(WIND_FIELDS, records, normalize, describe)
+        self.assertEqual(result["quality_filtered"]["raw"]["count"], 2)
+        self.assertEqual(result["unique_qualified_iss_reports"]["raw"]["count"], 1)
+        self.assertEqual(result["repeated_qualified_reports"], 1)
+
+    def test_alignment(self):
+        """Preserve signed alignment errors and age consistency."""
+        result = analyze(WIND_FIELDS, {600: wind_row()}, normalize, describe)
+        self.assertEqual(result["current_minus_aligned_receiver"]["mae"], 1.5)
+        self.assertEqual(
+            result["archive_end_minus_iss_timestamp_minus_age_seconds"]["mean"], 0
+        )
+
+    def test_unavailable(self):
+        """Unsupported fields must not become zero observations."""
+        result = analyze([], {600: {"usUnits": 1}}, normalize, describe)
+        self.assertFalse(result["available"])
+        self.assertIsNone(result["fields"]["windGust10"]["null"])
+        self.assertIsNone(result["all_pairs"]["raw"]["mae"])
+
+    def test_invalid_threshold(self):
+        """Reject impossible advisory thresholds."""
+        with self.assertRaises(ValueError):
+            analyze([], {}, normalize, describe, min_span=601)
+
+
+class RFTests(unittest.TestCase):
+    """Verify log availability, aggregation and retained-file inventory."""
+
+    def setUp(self):
+        """Create isolated temporary files."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def log(self, lines):
+        """Write a synthetic timestamped log."""
+        path = self.root / "receiver.log"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_missing_logs(self):
+        """Missing and empty logs have unavailable metrics."""
+        for path in (None, self.log([])):
+            report = analyze_log(path, 0, 900)
+            self.assertFalse(report["available"])
+            self.assertIsNone(report["accepted_frame_ratio_percent"])
+            self.assertIn("receiver", report["missing_standard_groups"])
+
+    def test_counters(self):
+        """Aggregate interval deltas, not differences of deltas."""
+        path = self.log([
+            "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': 1}",
+            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 100, 'missed_predictions': 0}",
+            "1970-01-01T00:10:00Z RF diagnostics radio max_queue_depth=4",
+            "1970-01-01T00:15:00Z RF diagnostics radio max_queue_depth=2",
+            "1970-01-01T00:15:00Z RF health connected=True locked=True syncing=False",
+        ])
+        report = analyze_log(path, 0, 900)
+        item = report["groups"]["receiver"]
+        self.assertEqual(item["counter_totals"]["accepted"], 199)
+        self.assertEqual(item["counter_totals"]["missed_predictions"], 1)
+        self.assertAlmostEqual(item["nominal_coverage_percent"], 200 / 3)
+        self.assertEqual(item["largest_summary_gap_seconds"], 300)
+        self.assertEqual(report["accepted_frame_ratio_percent"], 99.5)
+        self.assertEqual(report["max_reported_queue_depth"], 4)
+        self.assertEqual(report["health_states"]["locked"], {"True": 1})
+
+    def test_invalid_and_duplicate(self):
+        """Exclude duplicates, overlap, negative deltas and bad counters."""
+        line = "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 100, 'missed_predictions': 0}"
+        path = self.log([
+            line, line,
+            line.replace("00:05:00", "00:06:00"),
+            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99, 'missed_predictions': -1}",
+            "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': True}",
+        ])
+        report = analyze_log(path, 0, 900)
+        self.assertEqual(report["duplicate_summaries"], 1)
+        self.assertEqual(report["overlapping_summaries"], 1)
+        self.assertEqual(report["negative_counter_deltas"], 1)
+        self.assertEqual(report["malformed_lines"], 1)
+        self.assertEqual(report["paired_receiver_summaries"], 1)
+        self.assertEqual(report["accepted_frame_ratio_percent"], 100)
+
+    def test_boundaries(self):
+        """Exclude out-of-window and partial nominal summaries."""
+        path = self.log([
+            "1970-01-01T00:05:00Z RF diagnostics receiver interval=300s counters={'accepted': 100}",
+            "1970-01-01T00:10:00Z RF diagnostics receiver interval=300s counters={'accepted': 99}",
+            "1970-01-01T00:15:00Z RF diagnostics receiver interval=300s counters={'accepted': 98}",
+        ])
+        report = analyze_log(path, 1, 600)
+        self.assertEqual(report["excluded_boundary_summaries"], 1)
+        self.assertEqual(report["groups"]["receiver"]["counter_totals"], {"accepted": 99})
+        self.assertIsNone(report["accepted_frame_ratio_percent"])
+
+    def test_captures(self):
+        """Count only matching retained regular files inside the window."""
+        receiver = self.root / "receiver-diagnostics"
+        receiver.mkdir()
+        good = receiver / "receiver-19700101T000500Z-abcdef123456.json"
+        good.write_text("{}", encoding="utf-8")
+        (receiver / "phase-c-19700101T000500Z-abcdef123456.json").write_text(
+            "{}", encoding="utf-8"
+        )
+        (receiver / "receiver-19700101T001500Z-abcdef123456.json").write_text(
+            "{}", encoding="utf-8"
+        )
+        (receiver / "other.json").write_text("{}", encoding="utf-8")
+        (receiver / "receiver-19700101T000501Z-abcdef123456.json").symlink_to(good)
+        report = capture_inventory(self.root, 0, 600)
+        self.assertEqual(report["receiver"]["retained"], 1)
+        self.assertEqual(report["receiver"]["retained_bytes"], 2)
+        self.assertEqual(report["phase_c"]["retained"], 1)
+        self.assertEqual(report["gust"]["status"], "directory_missing")
+        self.assertIsNone(report["gust"]["retained"])
+        gust = self.root / "gust-diagnostics"
+        gust.mkdir()
+        (gust / "gust-19700101T000500123456Z-123456.json").write_text(
+            "{}", encoding="utf-8"
+        )
+        self.assertEqual(capture_inventory(self.root, 0, 600)["gust"]["retained"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
