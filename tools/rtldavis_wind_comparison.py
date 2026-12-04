@@ -141,6 +141,9 @@ def analyze(
         "all_pairs": calibration(pairs),
         "quality_filtered": calibration(filtered),
         "unique_qualified_iss_reports": calibration(list(unique.values())),
+        "unique_qualified_aligned_peak_mph": max(
+            (row["windGust10RxAtIss"] for row in unique.values()), default=None
+        ),
         "repeated_qualified_reports": len(filtered) - len(unique),
         "excluded_pairs": len(pairs) - len(filtered),
         "quality_flags": quality,
