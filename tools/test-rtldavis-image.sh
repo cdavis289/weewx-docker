@@ -215,6 +215,236 @@ docker run --rm \
 
 echo "Unsafe override rejection verified."
 
+echo "=== BELCHERTOWN CHART CONFIGURATION RECOVERY ==="
+
+run_chart_startup() {
+  CONTAINER="$(docker create \
+    --network none \
+    --entrypoint /usr/local/bin/start-weewx-rtldavis-overlay \
+    -v "${TEST_DATA}:/data" \
+    "${IMAGE}")"
+
+  timeout 60s docker start -a "${CONTAINER}" \
+    > "${TEST_ROOT}/startup.log" 2>&1 || true
+
+  docker rm -f "${CONTAINER}" > /dev/null
+  CONTAINER=""
+
+  grep -q "Installing/updating Belchertown New Python extension" \
+    "${TEST_ROOT}/startup.log"
+}
+
+# Remove the chart override used by the precedence test.
+# Retain the unrelated About page and JavaScript overrides.
+docker run --rm \
+  --entrypoint /bin/sh \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+    rm /data/skin-overrides/new-belchertown/charts.conf
+    rm /data/skins/new-belchertown/charts.conf
+  '
+
+echo "Testing missing charts.conf"
+
+run_chart_startup
+
+cmp "${TEST_DATA}/skins/new-belchertown/charts.conf.example" \
+  "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+echo "Missing configuration recovery verified."
+
+for scenario in empty whitespace; do
+  echo "Testing ${scenario} charts.conf"
+
+  docker run --rm \
+    --entrypoint /bin/sh \
+    -e SCENARIO="${scenario}" \
+    -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+      active=/data/skins/new-belchertown/charts.conf
+
+      if [ "$SCENARIO" = empty ]; then
+        : > "$active"
+      else
+        printf " \n\t\n" > "$active"
+      fi
+    '
+
+  run_chart_startup
+
+  grep -q "Empty Belchertown charts.conf backed up" \
+    "${TEST_ROOT}/startup.log"
+
+  cmp "${TEST_DATA}/skins/new-belchertown/charts.conf.example" \
+    "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+  grep -qx "CUSTOM ABOUT PAGE" \
+    "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+  echo "${scenario} configuration recovery verified."
+done
+
+echo "=== RECOVERY BACKUP VALIDATION ==="
+
+docker run --rm \
+  --entrypoint /opt/venv/bin/python \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -c '
+from pathlib import Path
+
+root = Path("/data/skin-backups/new-belchertown")
+backups = sorted(root.glob("charts.conf.empty.*"))
+contents = [path.read_bytes() for path in backups]
+
+assert len(backups) == 2
+assert b"" in contents
+assert b" \n\t\n" in contents
+
+print("Both original configurations preserved.")
+'
+
+echo "=== INVALID CHART CONFIGURATION REJECTION ==="
+
+for scenario in malformed no_groups; do
+  echo "Testing ${scenario} charts.conf"
+
+  docker run --rm \
+    --entrypoint /bin/sh \
+    -e SCENARIO="${scenario}" \
+    -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+      root=/data/skins/new-belchertown
+
+      if [ "$SCENARIO" = malformed ]; then
+        printf "[broken\n" > "$root/charts.conf"
+      else
+        printf "time_length = 90000\n" > "$root/charts.conf"
+      fi
+
+      printf "%s\n" "INSTALLED SKIN MUST SURVIVE" \
+        > "$root/validation-marker.txt"
+    '
+
+  if docker run --rm \
+    --network none \
+    -v "${TEST_DATA}:/data" "${IMAGE}" \
+    > "${TEST_ROOT}/startup.log" 2>&1; then
+    echo "Expected invalid chart configuration rejection" >&2
+    exit 1
+  fi
+
+  grep -q "Invalid Belchertown chart configuration" \
+    "${TEST_ROOT}/startup.log"
+
+  if grep -q "Installing/updating weewx-rtldavis driver" \
+    "${TEST_ROOT}/startup.log"; then
+    echo "Driver modified before chart validation" >&2
+    exit 1
+  fi
+
+  grep -qx "INSTALLED SKIN MUST SURVIVE" \
+    "${TEST_DATA}/skins/new-belchertown/validation-marker.txt"
+
+  grep -qx "CUSTOM ABOUT PAGE" \
+    "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+  echo "${scenario} configuration rejection verified."
+done
+
+echo "=== CHART OVERRIDE FALLBACK ==="
+
+docker run --rm \
+  --entrypoint /bin/sh \
+  -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+    rm /data/skins/new-belchertown/charts.conf
+
+    printf "%s\n" \
+      "[homepage]" \
+      "    title = Custom Homepage" \
+      "    [[temperature]]" \
+      "        [[[outTemp]]]" \
+      > /data/skin-overrides/new-belchertown/charts.conf
+  '
+
+run_chart_startup
+
+cmp "${TEST_DATA}/skin-overrides/new-belchertown/charts.conf" \
+  "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+grep -qx "CUSTOM ABOUT PAGE" \
+  "${TEST_DATA}/skins/new-belchertown/about.inc"
+
+echo "Chart override fallback verified."
+
+echo "=== INVALID REPLACEMENT CONFIGURATION REJECTION ==="
+
+for scenario in invalid_override invalid_bundled; do
+  echo "Testing ${scenario}"
+
+  docker run --rm \
+    --entrypoint /bin/sh \
+    -e SCENARIO="${scenario}" \
+    -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+      active=/data/skins/new-belchertown
+      override=/data/skin-overrides/new-belchertown
+
+      : > "$active/charts.conf"
+
+      printf "%s\n" "INSTALLED SKIN MUST SURVIVE" \
+        > "$active/validation-marker.txt"
+
+      if [ "$SCENARIO" = invalid_override ]; then
+        printf "[broken\n" > "$override/charts.conf"
+      else
+        rm -f "$override/charts.conf"
+      fi
+    '
+
+  if [[ "${scenario}" == invalid_override ]]; then
+    if docker run --rm \
+      --network none \
+      -v "${TEST_DATA}:/data" "${IMAGE}" \
+      > "${TEST_ROOT}/startup.log" 2>&1; then
+      echo "Expected invalid override rejection" >&2
+      exit 1
+    fi
+  else
+    if docker run --rm \
+      --network none \
+      --user 0 \
+      --entrypoint /bin/sh \
+      -v "${TEST_DATA}:/data" "${IMAGE}" -ec '
+        bundled=/opt/weewx-extensions/weewx-belchertown-new/new-belchertown
+
+        rm -f "$bundled/charts.conf"
+        printf "[broken\n" > "$bundled/charts.conf.example"
+
+        exec /usr/local/bin/start-weewx-rtldavis-overlay
+      ' > "${TEST_ROOT}/startup.log" 2>&1; then
+      echo "Expected invalid bundled configuration rejection" >&2
+      exit 1
+    fi
+  fi
+
+  grep -q "Invalid Belchertown chart configuration" \
+    "${TEST_ROOT}/startup.log"
+
+  if grep -q "Installing/updating weewx-rtldavis driver" \
+    "${TEST_ROOT}/startup.log"; then
+    echo "Driver modified before replacement validation" >&2
+    exit 1
+  fi
+
+  test ! -s "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
+  grep -qx "INSTALLED SKIN MUST SURVIVE" \
+    "${TEST_DATA}/skins/new-belchertown/validation-marker.txt"
+
+  echo "${scenario} rejection verified."
+done
+
+# Restore a valid configuration for the remaining smoke tests.
+run_chart_startup
+
+cmp "${TEST_DATA}/skins/new-belchertown/charts.conf.example" \
+  "${TEST_DATA}/skins/new-belchertown/charts.conf"
+
 echo "=== READ-ONLY DATA REJECTION ==="
 if docker run --rm -v "${TEST_DATA}:/data:ro" "${IMAGE}" \
   > "${TEST_ROOT}/readonly.log" 2>&1; then
