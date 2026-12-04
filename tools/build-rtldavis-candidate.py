@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build and smoke-test an isolated RTL-Davis candidate from local Git source."""
 
 # Standard Python Libraries
@@ -234,7 +233,7 @@ def main():
     args = parser.parse_args()
     try:
         build(args.source, args.ref, args.working_tree, args.base)
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, SyntaxError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Candidate build failed: {error}\n")
 
 
