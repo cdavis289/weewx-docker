@@ -72,9 +72,9 @@ def fingerprint(conn, table, columns):
     digest = hashlib.sha256()
     count = 0
 
-    for row in conn.execute(
-        f"SELECT {projection} FROM {quote(table)} ORDER BY rowid"
-    ):  # nosec B608
+    # Identifiers are escaped using quote().
+    sql = f"SELECT {projection} FROM {quote(table)} ORDER BY rowid"  # nosec B608
+    for row in conn.execute(sql):
         digest.update(repr(tuple(row)).encode("utf-8"))
         digest.update(b"\n")
         count += 1
@@ -231,9 +231,11 @@ def migrate(path, apply=False):
 
                 table = quote(f"archive_day_{name}")
 
-                if conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[
-                    0
-                ]:  # nosec B608
+                # Table identifier is already quoted.
+
+                sql = f"SELECT COUNT(*) FROM {table}"  # nosec B608
+
+                if conn.execute(sql).fetchone()[0]:
                     raise RuntimeError(f"Unexpected summary values: {name}")
 
             check_integrity(conn)
