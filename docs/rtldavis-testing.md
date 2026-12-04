@@ -777,6 +777,125 @@ Run the additional offline evidence regression suite with:
 python3 -W error::ResourceWarning tools/test-rtldavis-experiment-evidence.py
 ```
 
+## Automated experiment evaluation ##
+
+Use the orchestration command to collect and evaluate a parallel
+experiment in one operation:
+
+```bash
+python3 tools/run-rtldavis-experiment.py \
+  --baseline weewx \
+  --candidate weewx-rtldavis-test \
+  --experiment-id receiver-comparison \
+  --start auto \
+  --output experiment-run
+```
+
+The output must be a new directory with an existing parent. The
+command preserves the evidence under evidence/ and writes a separate
+report/ directory containing evaluation.json and summary.txt.
+Both directories have their own SHA-256 manifests. A third manifest
+at the run root covers the entire completed run, including the two
+nested manifests. Do not add files to completed run directories.
+
+The command accepts the collector's explicit start, end, phase ID,
+archive overrides and optional historical logs. For cumulative
+evaluation, retain the original experiment start and use a new
+output directory for each run. Collection can fail if the requested
+historical log window exceeds the retained evidence size limits.
+
+A successful exit indicates that collection, evaluation and
+integrity verification completed. It does not imply an acceptance
+verdict of PASS. FAIL, WARNING and INSUFFICIENT DATA are advisory
+results and do not cause deployment actions. Failed commands may
+leave partial directories; use only successfully completed runs.
+
+To evaluate an existing preserved package without collecting again:
+
+```bash
+python3 tools/evaluate-rtldavis-package.py \
+  --evidence experiment-run/evidence \
+  --output experiment-report
+```
+
+The evaluator verifies the evidence manifest before and after
+evaluation, requires saved archive and log paths, and checks
+configuration identities and boundaries against the collection
+metadata. The report records the evidence manifest fingerprint
+and the saved capture inventories. The inventories are descriptive
+observations, not additional acceptance checks. Source declarations
+and historical logs are not independently authenticated.
+
+### Comparing cumulative progress ###
+
+Generate multiple runs using the same original start, experiment
+identity, physical SDR assignments and software identities. Supply
+report directories in strictly increasing evaluation end order:
+
+```bash
+python3 tools/compare-rtldavis-progress.py \
+  --report experiment-run-a/report \
+  --report experiment-run-b/report \
+  --json experiment-progress.json
+```
+
+The comparison checks report manifests and consistent acceptance
+policies, start timestamps, archive intervals, SDR assignments,
+driver revisions and image digests. Phase labels may differ between
+cumulative evaluations. The saved comparison contains selected
+archive, RF and wind metrics and the report and evidence manifest
+fingerprints. These are overlapping cumulative windows, not
+independent samples. Comparing report manifests does not re-evaluate
+the underlying evidence or independently verify original receiver
+configuration fingerprints.
+
+Place comparison output outside all previously manifested
+directories, including any enclosing run directory. The JSON
+output is optional and is never overwritten.
+
+### Evaluating SDR crossover phases ###
+
+A crossover uses two separately collected, non-overlapping
+parallel phases with the same experiment identity, policy and
+archive interval. Between phases the operator exchanges physical
+SDR assignments while keeping the software identity of each role
+fixed. Review receiver configuration and control the hardware
+transition separately; the tooling does not swap hardware,
+restart containers or perform deployments.
+
+After both phases have been preserved, combine their evidence:
+
+```bash
+python3 tools/evaluate-rtldavis-crossover.py \
+  --phase-a crossover-run-a/evidence \
+  --phase-b crossover-run-b/evidence \
+  --output crossover-report
+```
+
+Each evidence package is independently verified and evaluated.
+Duplicate packages, overlapping or reversed phase windows,
+unchanged SDR assignments and changed driver or image identities
+are rejected. The report includes each phase's original label
+and manifest fingerprint, the combined advisory verdict and the
+equal-weight phase RX bias summary. This summary is descriptive,
+not a causal estimate of hardware effects. It does not require
+equal phase durations or establish equivalent RF conditions.
+
+The combined configuration uses descriptive phase-local paths;
+it is not a standalone runnable configuration. Retain both
+original evidence packages. Store the crossover report outside
+all existing manifested directories.
+
+### Offline orchestration tests ###
+
+```bash
+python3 -W error::ResourceWarning tools/test-rtldavis-experiment-orchestration.py
+```
+
+These tests use synthetic SQLite archives, manifested evidence
+fixtures and a fixture collector. They do not access Docker or
+receiver hardware. Physical crossover validation is separate.
+
 ## Upgrading ##
 
 Stop only the testing container before upgrading.
