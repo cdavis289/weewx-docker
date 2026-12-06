@@ -10,6 +10,7 @@ REPOSITORY = "weewx-docker"
 PACKAGES = ("weewx", "weewx-rtldavis", "weewx-rtldavis-test")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 ASSOCIATED = re.compile(r"sha256-([0-9a-f]{64})(?:[.-][\w.-]+)?")
+KNOWN_ASSOCIATED = re.compile(r"sha256-[0-9a-f]{64}(?:\.(?:sig|att|sbom))?")
 PR_TAG = re.compile(r"pr-([1-9][0-9]*)")
 SHA_TAG = re.compile(r"sha-[0-9a-f]{7,64}")
 VERSION = re.compile(r"v?\d+(?:\.\d+){0,2}(?:[-+][\w.-]+)?")
@@ -137,10 +138,20 @@ def graph(versions, manifests, referrers):
         elif kind == "application/vnd.oci.artifact.manifest.v1+json":
             if not isinstance(manifest.get("blobs"), list):
                 raise ValueError("Artifact lacks blob descriptors")
+            for item in manifest["blobs"]:
+                child = descriptor(item)
+                if child in versions:
+                    link(key, child)
         else:
-            descriptor(manifest.get("config"))
+            child = descriptor(manifest.get("config"))
+            if child in versions:
+                link(key, child)
             if not isinstance(manifest.get("layers"), list):
                 raise ValueError("Image lacks layer descriptors")
+            for item in manifest["layers"]:
+                child = descriptor(item)
+                if child in versions:
+                    link(key, child)
         if "subject" in manifest:
             link(key, descriptor(manifest["subject"]), reciprocal=True)
         for child in referrers[key]:
@@ -168,14 +179,17 @@ def tag_reasons(tag, prs, settings, now, age):
         if pr is None or pr["state"] != "closed" or not pr.get("closed_at"):
             return [f"active or unresolved pull request: {tag}"]
         closed = timestamp(pr["closed_at"])
-        if now - closed < timedelta(days=settings["closed_pr_retention_days"]):
-            return [f"recently closed pull request: {tag}"]
+        minimum = timedelta(days=settings["closed_pr_retention_days"])
+        if now - closed < minimum or age < minimum:
+            return [f"recently closed or updated pull request: {tag}"]
         return []
     if SHA_TAG.fullmatch(tag):
         if age < timedelta(days=settings["development_retention_days"]):
             return [f"recent development commit: {tag}"]
         return []
-    if ASSOCIATED.fullmatch(tag):
+    if KNOWN_ASSOCIATED.fullmatch(tag):
+        if age < timedelta(days=settings["orphan_retention_days"]):
+            return [f"recent digest-associated object: {tag}"]
         return []
     return [f"unclassified tag: {tag}"]
 
@@ -194,11 +208,13 @@ def evaluate(package, versions, manifests, referrers, prs, settings, now):
         reasons = []
         if key in pins:
             reasons.append(f"explicit pin: {pins[key]}")
-        if age < timedelta(days=settings["orphan_retention_days"]):
-            reasons.append("recently created or updated registry object")
+        if not tags and age < timedelta(days=settings["orphan_retention_days"]):
+            reasons.append("recently created or updated untagged object")
         for tag in tags:
             reasons.extend(tag_reasons(tag, prs, settings, now, age))
-        if any(SHA_TAG.fullmatch(tag) for tag in tags):
+        if any(SHA_TAG.fullmatch(tag) for tag in tags) and not any(
+            tag in {"latest", "release"} or VERSION.fullmatch(tag) for tag in tags
+        ):
             development.append(key)
         if key in unresolved:
             reasons.append(unresolved[key])
@@ -208,7 +224,7 @@ def evaluate(package, versions, manifests, referrers, prs, settings, now):
     # Retain the latest N development-tagged indexes/images independently
     # of the age cutoff, including their dependency graph.
     development.sort(
-        key=lambda key: (versions[key]["updated_at"], key), reverse=True
+        key=lambda key: (timestamp(versions[key]["updated_at"]), key), reverse=True
     )
     for key in development[: settings["minimum_recent_development_builds"]]:
         roots.setdefault(key, []).append("minimum recent development builds")
@@ -233,7 +249,9 @@ def evaluate(package, versions, manifests, referrers, prs, settings, now):
                 **row,
                 "digest": key,
                 "status": status,
-                "reasons": roots.get(key, ["expired and unreferenced by retained roots"]),
+                "reasons": roots.get(
+                    key, ["expired and unreferenced by retained roots"]
+                ),
                 "dependencies": sorted(edges[key]),
             }
         )

@@ -8,8 +8,9 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 # Third-Party Libraries
-from ghcr_retention_policy import config, evaluate, inventory, PACKAGES
-from ghcr_retention_registry import next_page, Registry
+from ghcr_retention_audit import audit
+from ghcr_retention_policy import PACKAGES, config, evaluate, inventory
+from ghcr_retention_registry import Registry, next_page, registry_graph
 
 NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
 OCI_INDEX = "application/vnd.oci.image.index.v1+json"
@@ -28,7 +29,9 @@ def row(number, tags=(), days=90, updated=None):
         "name": key(number),
         "id": number,
         "created_at": (NOW - timedelta(days=days)).isoformat(),
-        "updated_at": (NOW - timedelta(days=days if updated is None else updated)).isoformat(),
+        "updated_at": (
+            NOW - timedelta(days=days if updated is None else updated)
+        ).isoformat(),
         "metadata": {"container": {"tags": list(tags)}},
     }
 
@@ -118,6 +121,9 @@ class PolicyTests(unittest.TestCase):
             1: {"state": "open", "closed_at": None},
             2: {"state": "closed", "closed_at": recent},
             3: {"state": "closed", "closed_at": old},
+            5: {"state": "closed", "closed_at": old},
+            6: {"state": "closed", "closed_at": old},
+            7: {"state": "closed", "closed_at": old},
         }
         result = classify(
             [
@@ -125,12 +131,15 @@ class PolicyTests(unittest.TestCase):
                 row(2, ["pr-2"]),
                 row(3, ["pr-3"]),
                 row(4, ["pr-4"]),
-                row(5, ["pr-3", "5.6.0-r5"]),
+                row(5, ["pr-5", "5.6.0-r5"]),
+                row(6, ["pr-6"], days=15),
+                row(7, ["pr-7"], updated=13),
             ],
             prs=prs,
         )
         self.assertEqual(result[key(3)]["status"], "eligible")
-        for number in (1, 2, 4, 5):
+        self.assertEqual(result[key(6)]["status"], "eligible")
+        for number in (1, 2, 4, 5, 7):
             self.assertEqual(result[key(number)]["status"], "protected")
 
     def test_recent_build_floor_and_update(self):
@@ -252,10 +261,18 @@ class RegistryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 next_page(link, path, path)
 
+    def test_tag_digest_mismatch(self):
+        """Reject stale or inconsistent tag-to-digest mappings."""
+        registry = Registry(PACKAGE)
+        body = json.dumps(image()).encode()
+        target = "sha256:" + hashlib.sha256(body).hexdigest()
+        with patch.object(registry, "get", return_value=(200, {}, body)):
+            registry.verify_tag("latest", target)
+            with self.assertRaises(ValueError):
+                registry.verify_tag("latest", key(1))
+
     def test_inventory_mismatch(self):
         """Block registry inspection if tag enumeration and package API disagree."""
-        from ghcr_retention_registry import registry_graph
-
         versions = inventory([row(1, ["latest"])])
         mock = MagicMock()
         mock.tags.return_value = {"unexpected"}
@@ -264,6 +281,55 @@ class RegistryTests(unittest.TestCase):
                 registry_graph(PACKAGE, versions)
         mock.close.assert_called_once()
         mock.manifest.assert_not_called()
+
+
+class AuditTests(unittest.TestCase):
+    """Exercise fail-closed reporting when live inventory cannot be confirmed."""
+
+    def test_inventory_change_withholds_all_candidates(self):
+        """Reject stale plans even if individual policy evaluations succeeded."""
+        versions = inventory([row(1)])
+        changed = inventory([row(1), row(2)])
+        with (
+            patch("ghcr_retention_audit.pull_requests", return_value={}),
+            patch(
+                "ghcr_retention_audit.package_versions",
+                side_effect=[versions, versions, versions, changed],
+            ),
+            patch(
+                "ghcr_retention_audit.registry_graph",
+                return_value=({key(1): image()}, {key(1): set()}, 1),
+            ),
+        ):
+            report = audit(settings())
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["deleted"], 0)
+        for package in PACKAGES:
+            self.assertEqual(
+                report["packages"][package]["counts"], {"unresolved": 1}
+            )
+
+    def test_registry_failure_withholds_partial_results(self):
+        """Do not expose eligible versions after a later package scan fails."""
+        versions = inventory([row(1)])
+        with (
+            patch("ghcr_retention_audit.pull_requests", return_value={}),
+            patch("ghcr_retention_audit.package_versions", return_value=versions),
+            patch(
+                "ghcr_retention_audit.registry_graph",
+                side_effect=[
+                    ({key(1): image()}, {key(1): set()}, 0),
+                    RuntimeError("registry unavailable"),
+                ],
+            ),
+        ):
+            report = audit(settings())
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["deleted"], 0)
+        for package in PACKAGES:
+            self.assertEqual(
+                report["packages"][package]["counts"], {"unresolved": 1}
+            )
 
 
 if __name__ == "__main__":

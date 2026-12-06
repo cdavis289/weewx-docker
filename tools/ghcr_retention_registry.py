@@ -14,12 +14,12 @@ from urllib.parse import urlencode, urljoin, urlsplit
 
 # Third-Party Libraries
 from ghcr_retention_policy import (
-    digest,
-    inventory,
     MEDIA_TYPES,
     OWNER,
     PACKAGES,
     REPOSITORY,
+    digest,
+    inventory,
     timestamp,
 )
 
@@ -34,7 +34,17 @@ def gh_pages(endpoint):
     if not gh:
         raise RuntimeError("The authenticated GitHub CLI (gh) is required")
     result = subprocess.run(  # nosec B603
-        [gh, "api", "--hostname", "github.com", "--paginate", "--slurp", endpoint],
+        [
+            gh,
+            "api",
+            "--method",
+            "GET",
+            "--hostname",
+            "github.com",
+            "--paginate",
+            "--slurp",
+            endpoint,
+        ],
         capture_output=True,
         text=True,
         timeout=300,
@@ -52,7 +62,9 @@ def package_versions(package):
     """Fetch every package-version page from the configured public package."""
     if package not in PACKAGES:
         raise ValueError("Unexpected package")
-    endpoint = f"/users/{OWNER}/packages/container/{package}/versions?per_page=100"
+    endpoint = (
+        f"/users/{OWNER}/packages/container/{package}/versions?per_page=100"
+    )
     return inventory(gh_pages(endpoint))
 
 
@@ -131,7 +143,9 @@ class Registry:
         return response.status, response.headers, body
 
     def _refresh(self):
-        query = urlencode({"service": "ghcr.io", "scope": f"repository:{self.name}:pull"})
+        query = urlencode(
+            {"service": "ghcr.io", "scope": f"repository:{self.name}:pull"}
+        )
         status, _, body = self._request("/token?" + query, "application/json")
         if status != 200:
             raise RuntimeError(f"GHCR pull-token request returned HTTP {status}")
@@ -168,14 +182,25 @@ class Registry:
         document = json.loads(body)
         media_type = headers.get("Content-Type", "").split(";", 1)[0].strip()
         kind = document.get("mediaType", media_type)
-        if kind not in MEDIA_TYPES or (media_type in MEDIA_TYPES and media_type != kind):
+        if kind not in MEDIA_TYPES or (
+            media_type in MEDIA_TYPES and media_type != kind
+        ):
             raise ValueError(f"Unsupported or inconsistent manifest type: {key}")
-        if kind != "application/vnd.oci.artifact.manifest.v1+json" and document.get(
-            "schemaVersion"
-        ) != 2:
+        if (
+            kind != "application/vnd.oci.artifact.manifest.v1+json"
+            and document.get("schemaVersion") != 2
+        ):
             raise ValueError(f"Unsupported manifest schema: {key}")
         document["mediaType"] = kind
         return document
+
+    def verify_tag(self, tag, key):
+        """Confirm a live tag points to the inventoried manifest digest."""
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+            raise ValueError("Unsupported registry tag")
+        status, _, body = self.get(f"{self.prefix}/manifests/{tag}", ACCEPT)
+        if status != 200 or "sha256:" + hashlib.sha256(body).hexdigest() != key:
+            raise ValueError(f"Registry tag digest mismatch: {tag}")
 
     def tags(self):
         """Enumerate the live registry tags independently of GitHub inventory."""
@@ -257,6 +282,9 @@ def registry_graph(package, versions):
             refs[key] = children
             if index % 100 == 0:
                 print(f"{package}: {index}/{len(versions)} manifests", file=sys.stderr)
+        for key, row in sorted(versions.items()):
+            for tag in row["tags"]:
+                registry.verify_tag(tag, key)
         if registry.tags() != expected_tags:
             raise ValueError("Registry tags changed during inspection")
     finally:

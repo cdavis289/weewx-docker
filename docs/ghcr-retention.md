@@ -31,8 +31,9 @@ The configuration is in `config/ghcr-retention.json`. Defaults:
 - Active or unresolved PRs are retained. Closed PR tags expire after 14 days.
 - Development SHA tags expire after 30 days, with at least five recent builds
   retained per package.
-- Every recently created or updated registry object is retained for 30 days,
-  including PR objects. Multiple tags apply the most conservative rule.
+- Untagged and digest-associated objects are retained for at least 30 days
+  after their last update. Closed PR objects must also be at least 14 days
+  past their last update. Multiple tags apply the most conservative rule.
 - Every explicitly pinned deployment, candidate base and rollback digest is
   retained, along with its manifest dependencies and attached artifacts.
 - Old untagged objects are eligible only when unreferenced by retained roots.
@@ -49,7 +50,8 @@ Retention defaults are lower bounds, not requirements to delete.
 The GitHub API supplies package-version IDs, digests, tags and timestamps.
 All pages are collected and duplicate identities are rejected. GHCR tag
 enumeration is cross-checked against the GitHub inventory. Manifest bytes are
-fetched by digest and their SHA-256 hashes verified. Index children, OCI
+fetched by digest and their SHA-256 hashes verified. Every live tag is also
+checked against its inventoried digest. Index children, OCI
 subjects, OCI referrers and legacy digest-associated tags form the retention
 graph. The OCI referrers tag fallback is represented by the complete tag
 inventory and its fetched index manifests when the native endpoint returns
