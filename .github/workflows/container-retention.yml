@@ -1,0 +1,115 @@
+---
+name: Container Retention
+
+on:  # yamllint disable-line rule:truthy
+  schedule:
+    - cron: '0 10 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Cleanup mode (scheduled runs are always read-only)
+        type: choice
+        options:
+          - dry-run
+          - pilot
+          - routine
+          - bulk
+        default: dry-run
+        required: true
+      maximum:
+        description: Maximum versions (pilot 25, routine 100, bulk 2000)
+        type: number
+        default: 25
+        required: true
+      confirmation:
+        description: Type DELETE to authorize a mutating run
+        type: string
+        default: ''
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: weewx-ghcr-maintenance
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only retention plan
+    if: github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || inputs.mode == 'dry-run')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Restore verified manifest cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/ghcr-manifests
+          key: ghcr-manifests-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ghcr-manifests-v1-
+      - name: Plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -u tools/ghcr-cleanup.py --mode dry-run --maximum 2000 \
+            --cache "$RUNNER_TEMP/ghcr-manifests" \
+            --output "$RUNNER_TEMP/retention.jsonl"
+      - name: Upload journal
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: retention-plan
+          path: ${{ runner.temp }}/retention.jsonl
+          retention-days: 90
+
+  apply:
+    name: Manually authorized cleanup
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/develop' &&
+      inputs.mode != 'dry-run' &&
+      inputs.confirmation == 'DELETE'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Restore verified manifest cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/ghcr-manifests
+          key: ghcr-manifests-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ghcr-manifests-v1-
+      - name: Apply fresh plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          MAXIMUM: ${{ inputs.maximum }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          python3 -u tools/ghcr-cleanup.py --mode "$MODE" \
+            --maximum "$MAXIMUM" --confirmation "$CONFIRMATION" \
+            --cache "$RUNNER_TEMP/ghcr-manifests" \
+            --output "$RUNNER_TEMP/retention.jsonl"
+      - name: Upload journal
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: retention-apply
+          path: ${{ runner.temp }}/retention.jsonl
+          retention-days: 90

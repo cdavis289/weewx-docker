@@ -16,8 +16,9 @@ on:  # yamllint disable-line rule:truthy
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: weewx-ghcr-maintenance
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   scan:
