@@ -19,7 +19,9 @@ Before any apply, wait for older workflow revisions to finish, and do
 not run any external registry writers or manually modify package versions.
 The shared group cannot coordinate writers outside this repository or
 older workflow revisions. Apply checks current develop and active builds
-at batch boundaries as an additional safeguard.
+at batch boundaries as an additional safeguard. Rescan has read-only package
+permissions and is not an additional publisher guard; it remains in the
+shared concurrency group.
 
 The cache contains immutable manifest bytes only; the digest is checked
 on every read. Mutable inventory, tags and referrers are always fetched.

@@ -1,6 +1,7 @@
 """Offline tests for conservative cleanup ordering and mutation gates."""
 
 # Standard Python Libraries
+import json
 import unittest
 from unittest.mock import patch
 
@@ -116,6 +117,57 @@ class CleanupTests(unittest.TestCase):
         """Do not allow local or untrusted workflow deletion."""
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(RuntimeError):
+                guard()
+
+    def test_guard_checks_only_publishers(self):
+        """Do not block cleanup on a read-only rescan."""
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_REPOSITORY": "cdavis289/weewx-docker",
+            "GITHUB_REF": "refs/heads/develop",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_SHA": "a" * 40,
+        }
+        prefix = "/repos/cdavis289/weewx-docker"
+        responses = [
+            json.dumps({"commit": {"sha": environment["GITHUB_SHA"]}}),
+            json.dumps({"total_count": 0}),
+            json.dumps({"total_count": 0}),
+        ]
+        with (
+            patch.dict("os.environ", environment, clear=True),
+            patch("ghcr_retention_executor.command", side_effect=responses) as api,
+        ):
+            guard()
+        self.assertEqual(
+            [call.args[-1] for call in api.call_args_list],
+            [
+                prefix + "/branches/develop",
+                prefix + "/actions/workflows/build.yml/runs?status=in_progress",
+                prefix + "/actions/workflows/build.yml/runs?status=waiting",
+            ],
+        )
+
+    def test_guard_blocks_active_or_waiting_publisher(self):
+        """Keep blocking actual or potentially uncoordinated publishers."""
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_REPOSITORY": "cdavis289/weewx-docker",
+            "GITHUB_REF": "refs/heads/develop",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_SHA": "a" * 40,
+        }
+        for counts in ((1,), (0, 1)):
+            responses = [
+                json.dumps({"commit": {"sha": environment["GITHUB_SHA"]}}),
+                *(json.dumps({"total_count": count}) for count in counts),
+            ]
+            with (
+                self.subTest(counts=counts),
+                patch.dict("os.environ", environment, clear=True),
+                patch("ghcr_retention_executor.command", side_effect=responses),
+                self.assertRaisesRegex(RuntimeError, "Active or waiting build.yml"),
+            ):
                 guard()
 
     def test_invalid_target(self):
