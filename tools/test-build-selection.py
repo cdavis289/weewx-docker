@@ -20,9 +20,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_safe_changes(self):
         """Skip only reviewed non-container paths."""
-        self.assertFalse(
-            select_paths(["docs/ghcr-retention.md", "tools/ghcr-retention.py"])
-        )
+        paths = ["docs/ghcr-retention.md", "tools/ghcr-retention.py"]
+        self.assertFalse(select_paths(paths))
         self.assertFalse(select_paths(["tools/rtldavis_experiment_archive.py"]))
 
     def test_container_inputs(self):
@@ -54,9 +53,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_rename_paths(self):
         """Include both sides of a rename, including the deleted runtime file."""
-        with patch(
-            "build_selection.git", return_value=b"Dockerfile\0docs/old.md\0"
-        ) as git:
+        raw = b"Dockerfile\0docs/old.md\0"
+        with patch("build_selection.git", return_value=raw) as git:
             paths = changed_paths(BASE, HEAD)
         self.assertTrue(select_paths(paths))
         self.assertIn("--no-renames", git.call_args.args)
@@ -97,7 +95,8 @@ class SelectionTests(unittest.TestCase):
                 patch("build_selection.previous_push_passed", return_value=passed),
                 patch("build_selection.changed_paths", return_value=["docs/a.md"]),
             ):
-                self.assertEqual(decide("push", payload, HEAD, REF, REPO)[0], not passed)
+                required, _ = decide("push", payload, HEAD, REF, REPO)
+                self.assertEqual(required, not passed)
 
     def test_merge_group(self):
         """Evaluate the full merge-group range rather than individual commits."""
