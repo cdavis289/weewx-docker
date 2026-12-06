@@ -4,6 +4,7 @@
 from datetime import datetime, timezone
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404
 
@@ -21,6 +22,16 @@ from ghcr_retention_policy import (
 from ghcr_retention_registry import Registry, package_versions, pull_requests
 
 LIMITS = {"pilot": 25, "routine": 100, "bulk": 2000}
+
+
+def parse_maximum(value):
+    """Accept exact whole-number dispatch inputs without float rounding."""
+    if not re.fullmatch(r"[0-9]{1,4}(?:\.0+)?", value):
+        raise ValueError("Maximum must be a whole number")
+    maximum = int(value.split(".", 1)[0])
+    if not 1 <= maximum <= LIMITS["bulk"]:
+        raise ValueError("Maximum must be between 1 and 2000")
+    return maximum
 
 
 def command(*args):

@@ -5,7 +5,13 @@ import unittest
 from unittest.mock import patch
 
 # Third-Party Libraries
-from ghcr_retention_executor import delete_version, deletion_order, execute, guard
+from ghcr_retention_executor import (
+    delete_version,
+    deletion_order,
+    execute,
+    guard,
+    parse_maximum,
+)
 
 INDEX = "application/vnd.oci.image.index.v1+json"
 IMAGE = "application/vnd.oci.image.manifest.v1+json"
@@ -62,6 +68,38 @@ class CleanupTests(unittest.TestCase):
         versions[key(3)]["tags"] = ["sha256-" + key(1)[7:]]
         order = deletion_order(versions, manifests, refs, records)
         self.assertLess(order.index(key(3)), order.index(key(1)))
+
+    def test_dispatch_maximum(self):
+        """Accept exact integers and Actions decimal representations."""
+        for value, expected in (
+            ("1", 1),
+            ("25", 25),
+            ("25.0", 25),
+            ("100.0", 100),
+            ("2000.0", 2000),
+            ("25.000", 25),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(parse_maximum(value), expected)
+
+    def test_invalid_dispatch_maximum(self):
+        """Reject fractional, out-of-range and ambiguous numeric inputs."""
+        for value in (
+            "0",
+            "0.0",
+            "-1",
+            "25.1",
+            "25.000000000000001",
+            "2001",
+            "2001.0",
+            "2.5e1",
+            "NaN",
+            "inf",
+            "",
+            " 25",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_maximum(value)
 
     def test_invalid_mode_and_limit(self):
         """Reject unauthorized modes and oversized requests before any API call."""

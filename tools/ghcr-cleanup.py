@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 # Third-Party Libraries
-from ghcr_retention_executor import LIMITS, execute, journal
+from ghcr_retention_executor import LIMITS, execute, journal, parse_maximum
 from ghcr_retention_policy import config
 
 
@@ -16,7 +16,7 @@ def main():
     """Validate authorization and preserve a private append-only journal."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["dry-run", *LIMITS], default="dry-run")
-    parser.add_argument("--maximum", type=int, default=25)
+    parser.add_argument("--maximum", type=parse_maximum, default=25)
     parser.add_argument("--confirmation", default="")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--cache", type=Path)
