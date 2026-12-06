@@ -4,6 +4,7 @@
 import hashlib
 import http.client
 import json
+from pathlib import Path
 import re
 import shutil
 import ssl
@@ -134,7 +135,7 @@ def next_page(link, current, expected_path):
 class Registry:
     """Fetch registry metadata over TLS using a public pull-scoped token."""
 
-    def __init__(self, package):
+    def __init__(self, package, cache=None):
         """Restrict the client to one allowlisted package."""
         if package not in PACKAGES:
             raise ValueError("Unexpected package")
@@ -142,6 +143,9 @@ class Registry:
         self.prefix = f"/v2/{self.name}"
         self.connection = None
         self.token = None
+        self.cache = Path(cache) / package if cache is not None else None
+        if self.cache is not None:
+            self.cache.mkdir(parents=True, exist_ok=True)
 
     def close(self):
         """Close the active HTTPS connection."""
@@ -193,13 +197,21 @@ class Registry:
                 time.sleep(2**attempt)
         raise RuntimeError(f"Registry request exhausted retries: {path}")
 
-    def manifest(self, key):
-        """Fetch a manifest by digest and validate its exact response bytes."""
-        status, headers, body = self.get(
-            f"{self.prefix}/manifests/{digest(key)}", ACCEPT
-        )
-        if status != 200:
-            raise RuntimeError(f"Manifest {key}: HTTP {status}")
+    def manifest(self, key, live=False):
+        """Fetch or reuse digest-verified bytes; live checks bypass the cache."""
+        digest(key)
+        path = self.cache / key[7:] if self.cache is not None else None
+        if not live and path is not None and path.is_file():
+            body = path.read_bytes()
+            headers = {}
+        else:
+            status, headers, body = self.get(
+                f"{self.prefix}/manifests/{key}", ACCEPT
+            )
+            if status != 200:
+                raise RuntimeError(f"Manifest {key}: HTTP {status}")
+        if len(body) > MAX_BODY:
+            raise ValueError("Cached manifest exceeds size limit")
         if "sha256:" + hashlib.sha256(body).hexdigest() != key:
             raise ValueError(f"Manifest digest mismatch: {key}")
         document = json.loads(body)
@@ -215,6 +227,8 @@ class Registry:
         ):
             raise ValueError(f"Unsupported manifest schema: {key}")
         document["mediaType"] = kind
+        if path is not None and "mediaType" in json.loads(body):
+            path.write_bytes(body)
         return document
 
     def verify_tag(self, tag, key):
