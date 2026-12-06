@@ -31,9 +31,7 @@ def audit(settings):
         for package in PACKAGES:
             initial[package] = package_versions(package)
         for package, versions in initial.items():
-            print(
-                f"Inspecting {package}: {len(versions)} versions", file=sys.stderr
-            )
+            print(f"Inspecting {package}: {len(versions)} versions", file=sys.stderr)
             manifests, refs, fallback = registry_graph(package, versions)
             records = evaluate(package, versions, manifests, refs, prs, settings, start)
             report["packages"][package] = {
@@ -80,7 +78,5 @@ def audit(settings):
                     row["reasons"] = ["audit incomplete; eligibility withheld"]
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
     for result in report["packages"].values():
-        result["counts"] = dict(
-            Counter(row["status"] for row in result["versions"])
-        )
+        result["counts"] = dict(Counter(row["status"] for row in result["versions"]))
     return report

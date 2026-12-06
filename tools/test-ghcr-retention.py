@@ -305,9 +305,7 @@ class AuditTests(unittest.TestCase):
         self.assertFalse(report["complete"])
         self.assertEqual(report["deleted"], 0)
         for package in PACKAGES:
-            self.assertEqual(
-                report["packages"][package]["counts"], {"unresolved": 1}
-            )
+            self.assertEqual(report["packages"][package]["counts"], {"unresolved": 1})
 
     def test_registry_failure_withholds_partial_results(self):
         """Do not expose eligible versions after a later package scan fails."""
@@ -327,9 +325,7 @@ class AuditTests(unittest.TestCase):
         self.assertFalse(report["complete"])
         self.assertEqual(report["deleted"], 0)
         for package in PACKAGES:
-            self.assertEqual(
-                report["packages"][package]["counts"], {"unresolved": 1}
-            )
+            self.assertEqual(report["packages"][package]["counts"], {"unresolved": 1})
 
 
 if __name__ == "__main__":

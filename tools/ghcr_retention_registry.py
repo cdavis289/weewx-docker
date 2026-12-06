@@ -62,9 +62,7 @@ def package_versions(package):
     """Fetch every package-version page from the configured public package."""
     if package not in PACKAGES:
         raise ValueError("Unexpected package")
-    endpoint = (
-        f"/users/{OWNER}/packages/container/{package}/versions?per_page=100"
-    )
+    endpoint = f"/users/{OWNER}/packages/container/{package}/versions?per_page=100"
     return inventory(gh_pages(endpoint))
 
 
