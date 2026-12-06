@@ -97,9 +97,7 @@ class SelectionTests(unittest.TestCase):
                 patch("build_selection.previous_push_passed", return_value=passed),
                 patch("build_selection.changed_paths", return_value=["docs/a.md"]),
             ):
-                self.assertEqual(
-                    decide("push", payload, HEAD, REF, REPO)[0], not passed
-                )
+                self.assertEqual(decide("push", payload, HEAD, REF, REPO)[0], not passed)
 
     def test_merge_group(self):
         """Evaluate the full merge-group range rather than individual commits."""

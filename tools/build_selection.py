@@ -52,9 +52,7 @@ def safe_path(path):
     """Allow only reviewed tooling paths and documentation under docs."""
     if not path or any(part in {"", ".", ".."} for part in path.split("/")):
         return False
-    return path in SAFE_FILES or (
-        path.startswith("docs/") and path.endswith(".md")
-    )
+    return path in SAFE_FILES or (path.startswith("docs/") and path.endswith(".md"))
 
 
 def select_paths(paths):
