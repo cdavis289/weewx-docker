@@ -205,9 +205,7 @@ class Registry:
             body = path.read_bytes()
             headers = {}
         else:
-            status, headers, body = self.get(
-                f"{self.prefix}/manifests/{key}", ACCEPT
-            )
+            status, headers, body = self.get(f"{self.prefix}/manifests/{key}", ACCEPT)
             if status != 200:
                 raise RuntimeError(f"Manifest {key}: HTTP {status}")
         if len(body) > MAX_BODY:

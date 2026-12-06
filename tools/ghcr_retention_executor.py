@@ -239,9 +239,13 @@ def execute(settings, mode, maximum, stream, cache=None):
                     if inventory([live]) != {key: row}:
                         raise RuntimeError("Deletion target changed")
                     registry.manifest(key, live=True)
-                    journal(stream, "attempt", package=package, digest=key, id=row["id"])
+                    journal(
+                        stream, "attempt", package=package, digest=key, id=row["id"]
+                    )
                     delete_version(package, row["id"])
-                    journal(stream, "deleted", package=package, digest=key, id=row["id"])
+                    journal(
+                        stream, "deleted", package=package, digest=key, id=row["id"]
+                    )
                     del expected[key]
                     deleted += 1
                 # Fail closed on unexpected cascading deletions or tag changes.

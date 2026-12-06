@@ -19,8 +19,7 @@ def key(number):
 def fixture():
     """Build a small graph with index, child, attachment and isolated object."""
     versions = {
-        key(n): {"updated_at": "2026-01-01", "tags": [], "id": n}
-        for n in range(1, 5)
+        key(n): {"updated_at": "2026-01-01", "tags": [], "id": n} for n in range(1, 5)
     }
     manifests = {item: {"mediaType": IMAGE} for item in versions}
     manifests[key(1)] = {"mediaType": INDEX, "manifests": [{"digest": key(2)}]}
