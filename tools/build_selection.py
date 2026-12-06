@@ -12,6 +12,9 @@ SHA = re.compile(r"[0-9a-f]{40}")
 SAFE_FILES = {
     "config/ghcr-retention.json",
     "tools/ghcr-retention.py",
+    "tools/ghcr-cleanup.py",
+    "tools/ghcr_retention_executor.py",
+    "tools/test-ghcr-cleanup.py",
     "tools/ghcr_retention_audit.py",
     "tools/ghcr_retention_policy.py",
     "tools/ghcr_retention_registry.py",

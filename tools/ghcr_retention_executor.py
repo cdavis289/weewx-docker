@@ -206,6 +206,8 @@ def execute(settings, mode, maximum, stream, cache=None):
         if not apply:
             journal(stream, "complete", deleted=0)
             return 0
+        for package, versions in initial.items():
+            verify(package, versions, registries[package], full=True)
         for package, plan in plans.items():
             expected = initial[package]
             registry = registries[package]
@@ -214,8 +216,10 @@ def execute(settings, mode, maximum, stream, cache=None):
                 batch = plan[: min(100, maximum - deleted)]
                 guard()
                 # Budget includes inventory pagination and final verification.
-                if budget() < len(batch) + 200:
+                if budget() < 2 * len(batch) + 250:
                     journal(stream, "budget-stop", deleted=deleted)
+                    for name, versions in initial.items():
+                        verify(name, versions, registries[name], full=True)
                     return deleted
                 if pull_requests() != prs:
                     raise RuntimeError("PR state changed before deletion")
