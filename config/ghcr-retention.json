@@ -1,0 +1,16 @@
+{
+  "closed_pr_retention_days": 14,
+  "development_retention_days": 30,
+  "minimum_recent_development_builds": 5,
+  "orphan_retention_days": 30,
+  "protected_digests": {
+    "weewx": {},
+    "weewx-rtldavis": {
+      "sha256:72d7923e91d91f5675a02b632dfc08e467ce7763ce2411e18a7f8b563d3441de": "Historical rollback and maintenance evidence; known OpenSSL findings",
+      "sha256:fe173d53dd43f46f3460426bfe32e8c844a91fc5a0704c5f58c1fa1e280781d0": "Current pinned production image"
+    },
+    "weewx-rtldavis-test": {
+      "sha256:faf26eec360725fa7f503439ca2905b377c0d1047dd2d679c6d00f3127b3bbd5": "Candidate 4 experiment base image"
+    }
+  }
+}
