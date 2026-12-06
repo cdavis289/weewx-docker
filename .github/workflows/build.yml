@@ -12,7 +12,7 @@ on:  # yamllint disable-line rule:truthy
       - develop-*
   release:
     types:
-      - edited
+      # Release note edits must not rebuild immutable release images.
       - published
   schedule:
     # Weekly candidate refresh; pinned metadata workflow publishes only edge.
@@ -84,10 +84,11 @@ jobs:
     if: |
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77  # fork based on v4.2.0
+    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@a56e1c67b7caf3a52bc03d167413816f350f1b4c  # fork based on v4.2.0
     with:
       platforms: ${{ needs.config.outputs.platforms }}
       image-name: ${{ needs.config.outputs.image_name }}
+      source-date-epoch: ${{ needs.config.outputs.source_date_epoch }}
       context: .
       dockerfile: ./Dockerfile
       scan-severity: CRITICAL,HIGH
@@ -206,7 +207,7 @@ jobs:
     if: |
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77
+    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@a56e1c67b7caf3a52bc03d167413816f350f1b4c
     permissions:
       contents: read
       packages: write
@@ -216,6 +217,7 @@ jobs:
     with:
       platforms: ${{ needs.config.outputs.platforms }}
       image-name: ${{ needs.config.outputs.rtldavis_image_name }}
+      source-date-epoch: ${{ needs.config.outputs.source_date_epoch }}
       context: .
       dockerfile: ./Dockerfile.rtldavis
       cache-scope: rtldavis
@@ -268,7 +270,7 @@ jobs:
     if: |
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@eab669bca7f72aedc48123f10b6ace5c563a0a77
+    uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@a56e1c67b7caf3a52bc03d167413816f350f1b4c
     permissions:
       contents: read
       packages: write
@@ -278,6 +280,7 @@ jobs:
     with:
       platforms: ${{ needs.config.outputs.platforms }}
       image-name: ${{ needs.config.outputs.rtldavis_testing_image_name }}
+      source-date-epoch: ${{ needs.config.outputs.source_date_epoch }}
       context: .
       dockerfile: ./Dockerfile.rtldavis
       cache-scope: rtldavis-testing
