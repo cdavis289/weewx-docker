@@ -67,6 +67,39 @@ jobs:
       contents: read
     uses: cdavis289/reusable-workflows/.github/workflows/common-lint.yml@d523f6be30f146dd326608869e9652cf86f233e4  # fork based on v4.2.0
 
+  build-selection:
+    name: Select container builds
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      required: ${{ steps.select.outputs.required }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # tag=v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test build selection and offline utilities
+        run: |
+          python3 tools/test-build-selection.py
+          python3 tools/test-rtldavis-updater.py
+          python3 tools/test-rtldavis-candidate.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-comparison.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-diagnostics-comparison.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-experiment.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-experiment-collection.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-experiment-evidence.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-experiment-orchestration.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-wind-schema-migration.py
+          python3 tools/validate-rtldavis.py
+      - name: Select container builds
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/build-selection.py
+
   build:
     name: Build and Publish Container
     permissions:
@@ -79,11 +112,13 @@ jobs:
       - config
       - lint
       - diagnostics
-    # Skip registry-pushing jobs on fork PRs — secrets are unavailable and
-    # GITHUB_TOKEN is read-only, so pushes would fail with auth errors.
+      - build-selection
+    # Fork PRs cannot publish. Other events build unless selection explicitly
+    # proves that only allowlisted non-container paths changed.
     if: |
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      needs.build-selection.outputs.required == 'true' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
     uses: cdavis289/reusable-workflows/.github/workflows/container-build.yml@a56e1c67b7caf3a52bc03d167413816f350f1b4c  # fork based on v4.2.0
     with:
       platforms: ${{ needs.config.outputs.platforms }}
@@ -131,6 +166,7 @@ jobs:
       - config
       - lint
       - diagnostics
+      - build-selection
       - build
       - test
       - publish-manifest
@@ -150,30 +186,34 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Verify required jobs succeeded
+        env:
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           # These jobs run on every event and must pass:
           [[ "${{ needs.config.result }}"      == success ]] || { echo "config: ${{ needs.config.result }}";           exit 1; }
           [[ "${{ needs.lint.result }}"        == success ]] || { echo "lint: ${{ needs.lint.result }}";               exit 1; }
           [[ "${{ needs.diagnostics.result }}" == success ]] || { echo "diagnostics: ${{ needs.diagnostics.result }}"; exit 1; }
-          # build/test run on same-repo PRs but are skipped on fork PRs (no
-          # secrets are available); accept success or skipped, reject
-          # failure/cancelled:
-          [[ "${{ needs.build.result }}" =~ ^(success|skipped)$ ]] || { echo "build: ${{ needs.build.result }}"; exit 1; }
-          [[ "${{ needs.test.result }}"  =~ ^(success|skipped)$ ]] || { echo "test: ${{ needs.test.result }}";   exit 1; }
-          [[ "${{ needs.publish-manifest.result }}" =~ ^(success|skipped)$ ]] || { echo "publish-manifest: ${{ needs.publish-manifest.result }}"; exit 1; }
-          [[ "${{ needs.rtldavis-build.result }}" =~ ^(success|skipped)$ ]] || { echo "rtldavis-build: ${{ needs.rtldavis-build.result }}"; exit 1; }
-          [[ "${{ needs.rtldavis-test.result }}" =~ ^(success|skipped)$ ]] || { echo "rtldavis-test: ${{ needs.rtldavis-test.result }}"; exit 1; }
-          [[ "${{ needs.publish-rtldavis-manifest.result }}" =~ ^(success|skipped)$ ]] || { echo "publish-rtldavis-manifest: ${{ needs.publish-rtldavis-manifest.result }}"; exit 1; }
-          EXPECTED="${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'skipped' || 'success' }}"
+          [[ "${{ needs.build-selection.result }}" == success ]] || exit 1
+          SELECTION="${{ needs.build-selection.outputs.required }}"
+          [[ "$SELECTION" =~ ^(true|false)$ ]] || exit 1
+          EXPECTED=success
+          if [[ "$SELECTION" == false || "$FORK_PR" == true ]]; then
+            EXPECTED=skipped
+          fi
 
           for job in \
+            "build:${{ needs.build.result }}" \
+            "test:${{ needs.test.result }}" \
+            "publish-manifest:${{ needs.publish-manifest.result }}" \
+            "rtldavis-build:${{ needs.rtldavis-build.result }}" \
+            "rtldavis-test:${{ needs.rtldavis-test.result }}" \
+            "publish-rtldavis-manifest:${{ needs.publish-rtldavis-manifest.result }}" \
             "rtldavis-testing-build:${{ needs.rtldavis-testing-build.result }}" \
             "rtldavis-testing-test:${{ needs.rtldavis-testing-test.result }}" \
             "publish-rtldavis-testing-manifest:${{ needs.publish-rtldavis-testing-manifest.result }}"
           do
             name="${job%%:*}"
             result="${job#*:}"
-
             if [[ "$result" != "$EXPECTED" ]]; then
               echo "::error::$name returned $result; expected $EXPECTED"
               exit 1
