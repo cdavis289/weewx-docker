@@ -64,14 +64,14 @@ def guard():
     branch = json.loads(command("--method", "GET", prefix + "/branches/develop"))
     if branch["commit"]["sha"] != os.environ.get("GITHUB_SHA"):
         raise RuntimeError("Workflow checkout is no longer current")
-    # Old workflow revisions do not participate in the new concurrency group.
-    # Queued runs may start only after this workflow releases the shared group.
+    # Old publisher revisions may not participate in the shared group.
+    # Rescan has packages: read, not write; it cannot publish registry objects.
+    # It remains serialized with cleanup by workflow-level concurrency.
     for status in ("in_progress", "waiting"):
-        for workflow in ("build.yml", "_rescan.yml"):
-            endpoint = f"{prefix}/actions/workflows/{workflow}/runs?status={status}"
-            result = json.loads(command("--method", "GET", endpoint))
-            if result["total_count"]:
-                raise RuntimeError(f"Active or waiting {workflow}; retry later")
+        endpoint = f"{prefix}/actions/workflows/build.yml/runs?status={status}"
+        result = json.loads(command("--method", "GET", endpoint))
+        if result["total_count"]:
+            raise RuntimeError("Active or waiting build.yml; retry later")
 
 
 def deletion_order(versions, manifests, refs, records):
