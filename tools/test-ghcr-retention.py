@@ -4,13 +4,20 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import subprocess  # nosec B404
 import unittest
 from unittest.mock import MagicMock, patch
 
 # Third-Party Libraries
 from ghcr_retention_audit import audit
 from ghcr_retention_policy import PACKAGES, config, evaluate, inventory
-from ghcr_retention_registry import Registry, next_page, registry_graph
+from ghcr_retention_registry import (
+    Registry,
+    gh_pages,
+    next_page,
+    parse_pages,
+    registry_graph,
+)
 
 NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
 OCI_INDEX = "application/vnd.oci.image.index.v1+json"
@@ -216,6 +223,43 @@ class PolicyTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     """Verify digest and pagination safety without making network requests."""
+
+    def test_legacy_pagination(self):
+        """Decode adjacent and whitespace-separated page arrays."""
+        output = '[{"id":1}][{"id":2}]\n []'
+        self.assertEqual(parse_pages(output), [{"id": 1}, {"id": 2}])
+        self.assertEqual(parse_pages("[]"), [])
+
+    def test_invalid_pagination(self):
+        """Reject truncated pages, errors, non-object rows and absent output."""
+        for value in ("", "  ", '[{"id":1}][', "{}", "[1]", "[]bad"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_pages(value)
+
+    def test_gh_pages_compatibility(self):
+        """Use legacy-compatible pagination and collect every page."""
+        result = subprocess.CompletedProcess(
+            [], 0, stdout='[{"id":1}][{"id":2}]', stderr=""
+        )
+        with (
+            patch("ghcr_retention_registry.shutil.which", return_value="/usr/bin/gh"),
+            patch("ghcr_retention_registry.subprocess.run", return_value=result) as run,
+        ):
+            self.assertEqual(gh_pages("/test"), [{"id": 1}, {"id": 2}])
+        self.assertIn("--paginate", run.call_args.args[0])
+        self.assertNotIn("--slurp", run.call_args.args[0])
+
+    def test_gh_pages_failure(self):
+        """Reject partial output and report a safe error without leaking stderr."""
+        result = subprocess.CompletedProcess(
+            [], 1, stdout='[{"id":1}]', stderr="gh: HTTP 403 (private detail)"
+        )
+        with (
+            patch("ghcr_retention_registry.shutil.which", return_value="/usr/bin/gh"),
+            patch("ghcr_retention_registry.subprocess.run", return_value=result),
+            self.assertRaisesRegex(RuntimeError, r"exit 1 \(HTTP 403\)$"),
+        ):
+            gh_pages("/test")
 
     def test_manifest_hash(self):
         """Require the returned registry bytes to match the requested digest."""

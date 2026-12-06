@@ -28,6 +28,27 @@ INDEX = "application/vnd.oci.image.index.v1+json"
 MAX_BODY = 16 * 1024 * 1024
 
 
+def parse_pages(output):
+    """Decode concatenated JSON arrays emitted by legacy and current gh."""
+    decoder = json.JSONDecoder()
+    rows = []
+    offset = 0
+    count = 0
+    while offset < len(output):
+        while offset < len(output) and output[offset] in " \t\r\n":
+            offset += 1
+        if offset == len(output):
+            break
+        page, offset = decoder.raw_decode(output, offset)
+        if not isinstance(page, list) or any(not isinstance(row, dict) for row in page):
+            raise ValueError("Unexpected GitHub API pagination format")
+        rows.extend(page)
+        count += 1
+    if not count:
+        raise ValueError("Missing GitHub API pagination result")
+    return rows
+
+
 def gh_pages(endpoint):
     """Use authenticated gh pagination without invoking a shell or writes."""
     gh = shutil.which("gh")
@@ -42,20 +63,24 @@ def gh_pages(endpoint):
             "--hostname",
             "github.com",
             "--paginate",
-            "--slurp",
             endpoint,
         ],
         capture_output=True,
         text=True,
         timeout=300,
-        check=True,
+        check=False,
     )
-    pages = json.loads(result.stdout)
-    if not isinstance(pages, list) or not pages:
-        raise ValueError("Missing GitHub API pagination result")
-    if any(not isinstance(page, list) for page in pages):
-        raise ValueError("Unexpected GitHub API pagination format")
-    return [row for page in pages for row in page]
+    if result.returncode:
+        # Report safe diagnostic categories, not raw stderr which may contain
+        # credentials, response data or terminal control sequences.
+        match = re.search(r"\bHTTP ([1-5][0-9]{2})\b", result.stderr)
+        detail = f"HTTP {match.group(1)}" if match else "CLI request failed"
+        if "unknown flag:" in result.stderr:
+            detail = "unsupported CLI flag"
+        raise RuntimeError(
+            f"GitHub API {endpoint}: exit {result.returncode} ({detail})"
+        )
+    return parse_pages(result.stdout)
 
 
 def package_versions(package):
