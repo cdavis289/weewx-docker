@@ -1,0 +1,270 @@
+"""Offline regression tests for GHCR retention and dependency protection."""
+
+# Standard Python Libraries
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+# Third-Party Libraries
+from ghcr_retention_policy import config, evaluate, inventory, PACKAGES
+from ghcr_retention_registry import next_page, Registry
+
+NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
+OCI_INDEX = "application/vnd.oci.image.index.v1+json"
+OCI_IMAGE = "application/vnd.oci.image.manifest.v1+json"
+PACKAGE = PACKAGES[0]
+
+
+def key(number):
+    """Generate a deterministic fixture digest."""
+    return f"sha256:{number:064x}"
+
+
+def row(number, tags=(), days=90, updated=None):
+    """Create a package-version fixture."""
+    return {
+        "name": key(number),
+        "id": number,
+        "created_at": (NOW - timedelta(days=days)).isoformat(),
+        "updated_at": (NOW - timedelta(days=days if updated is None else updated)).isoformat(),
+        "metadata": {"container": {"tags": list(tags)}},
+    }
+
+
+def image(subject=None):
+    """Create an OCI image or attestation manifest fixture."""
+    result = {
+        "mediaType": OCI_IMAGE,
+        "schemaVersion": 2,
+        "config": {"digest": key(1000)},
+        "layers": [],
+    }
+    if subject is not None:
+        result["subject"] = {"digest": key(subject)}
+    return result
+
+
+def index(*children):
+    """Create a multi-platform index fixture."""
+    return {
+        "mediaType": OCI_INDEX,
+        "schemaVersion": 2,
+        "manifests": [{"digest": key(child)} for child in children],
+    }
+
+
+def settings():
+    """Create validated default policy without real deployment pins."""
+    return config(
+        {
+            "closed_pr_retention_days": 14,
+            "development_retention_days": 30,
+            "orphan_retention_days": 30,
+            "minimum_recent_development_builds": 5,
+            "protected_digests": {package: {} for package in PACKAGES},
+        }
+    )
+
+
+def classify(rows, docs=None, refs=None, prs=None, policy=None):
+    """Evaluate synthetic inventory with complete default manifest metadata."""
+    versions = inventory(rows)
+    manifests = {digest: image() for digest in versions}
+    manifests.update(docs or {})
+    referrers = {digest: set() for digest in versions}
+    referrers.update(refs or {})
+    records = evaluate(
+        PACKAGE, versions, manifests, referrers, prs or {}, policy or settings(), NOW
+    )
+    return {record["digest"]: record for record in records}
+
+
+class PolicyTests(unittest.TestCase):
+    """Exercise graph closure, retention boundaries and fail-closed behavior."""
+
+    def test_shared_children_and_attachments(self):
+        """Retain children shared with a stable index and all attached objects."""
+        result = classify(
+            [
+                row(1, ["latest", "5"]),
+                row(2),
+                row(3),
+                row(4),
+                row(5, ["sha256-" + key(2)[7:] + ".sig"]),
+                row(6),
+                row(7),
+                row(8),
+            ],
+            {key(1): index(2, 3), key(4): index(2, 6), key(7): image(3)},
+            {key(1): {key(8)}},
+        )
+        for number in (1, 2, 3, 5, 7, 8):
+            self.assertEqual(result[key(number)]["status"], "protected")
+        for number in (4, 6):
+            self.assertEqual(result[key(number)]["status"], "eligible")
+
+    def test_all_retained_roots_protect_dependencies(self):
+        """Retain children of recent untagged objects as well as tagged roots."""
+        result = classify([row(1, days=1), row(2)], {key(1): index(2)})
+        self.assertEqual(result[key(2)]["status"], "protected")
+
+    def test_pr_states_and_multiple_tags(self):
+        """Protect active, missing, recently closed and version-tagged PRs."""
+        old = (NOW - timedelta(days=40)).isoformat()
+        recent = (NOW - timedelta(days=4)).isoformat()
+        prs = {
+            1: {"state": "open", "closed_at": None},
+            2: {"state": "closed", "closed_at": recent},
+            3: {"state": "closed", "closed_at": old},
+        }
+        result = classify(
+            [
+                row(1, ["pr-1"]),
+                row(2, ["pr-2"]),
+                row(3, ["pr-3"]),
+                row(4, ["pr-4"]),
+                row(5, ["pr-3", "5.6.0-r5"]),
+            ],
+            prs=prs,
+        )
+        self.assertEqual(result[key(3)]["status"], "eligible")
+        for number in (1, 2, 4, 5):
+            self.assertEqual(result[key(number)]["status"], "protected")
+
+    def test_recent_build_floor_and_update(self):
+        """Preserve the newest five development builds and recently updated objects."""
+        rows = [row(n, [f"sha-{n:07x}"], days=90 - n) for n in range(1, 8)]
+        rows.append(row(8, updated=1))
+        result = classify(rows)
+        for number in (1, 2):
+            self.assertEqual(result[key(number)]["status"], "eligible")
+        for number in range(3, 9):
+            self.assertEqual(result[key(number)]["status"], "protected")
+
+    def test_pin_unknown_and_missing_subject(self):
+        """Preserve pins, unknown tags and legacy attachments with missing subjects."""
+        policy = settings()
+        policy["protected_digests"][PACKAGE][key(1)] = "deployed"
+        result = classify(
+            [row(1), row(2, ["unknown-branch"]), row(3, ["sha256-" + key(99)[7:]])],
+            policy=policy,
+        )
+        self.assertEqual(result[key(1)]["status"], "protected")
+        self.assertEqual(result[key(2)]["status"], "protected")
+        self.assertEqual(result[key(3)]["status"], "unresolved")
+
+    def test_missing_dependencies_fail_closed(self):
+        """Reject any missing index child, subject, referrer or explicit pin."""
+        for docs, refs in (
+            ({key(1): index(99)}, None),
+            ({key(1): image(99)}, None),
+            (None, {key(1): {key(99)}}),
+        ):
+            with self.subTest(docs=docs, refs=refs):
+                with self.assertRaises(ValueError):
+                    classify([row(1)], docs, refs)
+        policy = settings()
+        policy["protected_digests"][PACKAGE][key(99)] = "deployed"
+        with self.assertRaises(ValueError):
+            classify([row(1)], policy=policy)
+
+    def test_unknown_manifest(self):
+        """Reject unknown manifest formats rather than guessing relationships."""
+        with self.assertRaises(ValueError):
+            classify([row(1)], {key(1): {"mediaType": "unknown"}})
+
+    def test_incomplete_graph(self):
+        """Reject partial manifest and referrer collections."""
+        versions = inventory([row(1)])
+        with self.assertRaises(ValueError):
+            evaluate(PACKAGE, versions, {}, {}, {}, settings(), NOW)
+
+    def test_duplicate_identity(self):
+        """Reject duplicate version IDs, digests and tag ownership."""
+        for rows in (
+            [row(1), row(1)],
+            [row(1, ["latest"]), row(2, ["latest"])],
+        ):
+            with self.assertRaises(ValueError):
+                inventory(rows)
+
+    def test_policy_minimum(self):
+        """Disallow shortened safety retention windows."""
+        policy = settings()
+        policy["orphan_retention_days"] = 0
+        with self.assertRaises(ValueError):
+            config(policy)
+
+    def test_expired_orphan(self):
+        """An old, confirmed unreferenced object can be classified as eligible."""
+        result = classify([row(1), row(2, days=29), row(3, days=30)])
+        self.assertEqual(result[key(1)]["status"], "eligible")
+        self.assertEqual(result[key(2)]["status"], "protected")
+        self.assertEqual(result[key(3)]["status"], "eligible")
+
+
+class RegistryTests(unittest.TestCase):
+    """Verify digest and pagination safety without making network requests."""
+
+    def test_manifest_hash(self):
+        """Require the returned registry bytes to match the requested digest."""
+        registry = Registry(PACKAGE)
+        body = json.dumps(image()).encode()
+        target = "sha256:" + hashlib.sha256(body).hexdigest()
+        with patch.object(registry, "get", return_value=(200, {}, body)):
+            self.assertEqual(registry.manifest(target)["mediaType"], OCI_IMAGE)
+            with self.assertRaises(ValueError):
+                registry.manifest(key(1))
+
+    def test_referrer_fallback(self):
+        """Accept unsupported referrers API only as explicit fallback."""
+        registry = Registry(PACKAGE)
+        with patch.object(registry, "get", return_value=(404, {}, b"")):
+            self.assertIsNone(registry.referrers(key(1)))
+        with patch.object(registry, "get", return_value=(403, {}, b"")):
+            with self.assertRaises(RuntimeError):
+                registry.referrers(key(1))
+
+    def test_referrer_pagination(self):
+        """Collect all referrer pages and reject duplicate relationships."""
+        registry = Registry(PACKAGE)
+        path = f"{registry.prefix}/referrers/{key(1)}"
+        first = json.dumps(index(2)).encode()
+        second = json.dumps(index(3)).encode()
+        pages = [
+            (200, {"Link": f'<{path}?last=2>; rel="next"'}, first),
+            (200, {}, second),
+        ]
+        with patch.object(registry, "get", side_effect=pages):
+            self.assertEqual(registry.referrers(key(1)), {key(2), key(3)})
+
+    def test_pagination_origin(self):
+        """Never forward registry authorization to an unexpected endpoint."""
+        path = "/v2/example/tags/list"
+        self.assertEqual(next_page('<?n=100>; rel="next"', path, path), path + "?n=100")
+        for link in (
+            '<https://example.com/v2/example/tags/list>; rel="next"',
+            '</v2/other/tags/list>; rel="next"',
+            '<https://ghcr.io/v2/example/tags/list#fragment>; rel="next"',
+        ):
+            with self.assertRaises(ValueError):
+                next_page(link, path, path)
+
+    def test_inventory_mismatch(self):
+        """Block registry inspection if tag enumeration and package API disagree."""
+        from ghcr_retention_registry import registry_graph
+
+        versions = inventory([row(1, ["latest"])])
+        mock = MagicMock()
+        mock.tags.return_value = {"unexpected"}
+        with patch("ghcr_retention_registry.Registry", return_value=mock):
+            with self.assertRaises(ValueError):
+                registry_graph(PACKAGE, versions)
+        mock.close.assert_called_once()
+        mock.manifest.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
