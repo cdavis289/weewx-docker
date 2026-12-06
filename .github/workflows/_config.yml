@@ -13,6 +13,9 @@ on:  # yamllint disable-line rule:truthy
         required: false
         type: string
     outputs:
+      source_date_epoch:
+        description: Shared commit timestamp for release builds; zero otherwise
+        value: ${{ jobs.config.outputs.source_date_epoch }}
       container_version:
         description: The container version from src/version.txt
         value: ${{ jobs.config.outputs.container_version }}
@@ -40,9 +43,23 @@ jobs:
       contents: read
     outputs:
       container_version: ${{ steps.version.outputs.container_version }}
+      source_date_epoch: ${{ steps.epoch.outputs.value }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # tag=v7.0.0
       - name: Emit version outputs
         id: version
         run: make github-output >> "$GITHUB_OUTPUT"
+      - name: Calculate shared SOURCE_DATE_EPOCH
+        id: epoch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            epoch=$(git show -s --format=%ct HEAD)
+            [[ "$epoch" =~ ^[1-9][0-9]*$ ]]
+          else
+            epoch=0
+          fi
+          echo "value=$epoch" >> "$GITHUB_OUTPUT"
+          echo "Shared SOURCE_DATE_EPOCH: $epoch"
