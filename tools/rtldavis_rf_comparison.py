@@ -16,6 +16,106 @@ CAPTURES = {
 }
 
 
+TIMING_BUCKETS = ("25", "50", "100", "150", "250", "300", "over300")
+TIMING_OUTCOMES = ("recovered", "missed", "unresolved")
+TIMING_THRESHOLDS = (50, 100, 150, 300)
+
+
+def complete_counter(group, key):
+    """Return a counter only if every included summary supplied a valid delta."""
+    total = group.get("counter_totals", {}).get(key)
+    if (
+        group.get("summaries", 0) > 0
+        and group.get("counter_observations", {}).get(key) == group["summaries"]
+        and not group.get("invalid_negative_deltas", {}).get(key)
+        and type(total) is int
+        and total >= 0
+    ):
+        return total
+    return None
+
+
+def timing_summary(report):
+    """Describe disjoint timing bins without treating missing counters as zero."""
+    receiver = report["groups"].get("receiver", {})
+    gust = report["groups"].get("gust_storage", {})
+    bins = {
+        disposition: {
+            bucket: complete_counter(receiver, f"timing_{disposition}_le_{bucket}_ms")
+            for bucket in TIMING_BUCKETS
+        }
+        for disposition in ("accepted", "rejected")
+    }
+    counts = {
+        disposition: (
+            sum(values.values())
+            if all(v is not None for v in values.values())
+            else None
+        )
+        for disposition, values in bins.items()
+    }
+    total = (
+        sum(counts.values()) if all(v is not None for v in counts.values()) else None
+    )
+    shadow = {
+        str(ms): complete_counter(receiver, f"timing_shadow_over_{ms}_ms")
+        for ms in TIMING_THRESHOLDS
+    }
+    outcomes = {
+        outcome: complete_counter(receiver, f"timing_rejection_{outcome}")
+        for outcome in TIMING_OUTCOMES
+    }
+    early = complete_counter(receiver, "timing_early_suppressed")
+    late = complete_counter(receiver, "timing_late_suppressed")
+    consistent = None
+    if total is not None and early is not None and late is not None:
+        consistent = counts["rejected"] == early + late
+        for threshold in TIMING_THRESHOLDS:
+            expected = sum(
+                values[bucket]
+                for values in bins.values()
+                for bucket in TIMING_BUCKETS
+                if bucket == "over300" or int(bucket) > threshold
+            )
+            if shadow[str(threshold)] is None:
+                consistent = None
+                break
+            if shadow[str(threshold)] != expected:
+                consistent = False
+                break
+    percentiles = {}
+    for name, fraction in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99)):
+        upper = None
+        if counts["accepted"]:
+            cumulative = 0
+            for bucket in TIMING_BUCKETS:
+                cumulative += bins["accepted"][bucket]
+                if cumulative >= counts["accepted"] * fraction:
+                    upper = bucket
+                    break
+        percentiles[name] = upper
+    return {
+        "available": total is not None,
+        "candidate_count": total,
+        "histogram_disjoint_ms": bins,
+        "counts": counts,
+        "accepted_percentile_upper_bin_ms": percentiles,
+        "shadow_over_ms": shadow,
+        "early_rejections": early,
+        "late_rejections": late,
+        "slot_outcomes": outcomes,
+        "counter_consistent": consistent,
+        "duplicate_receiver_gust_triggers": complete_counter(
+            gust, "duplicate_receiver_triggers"
+        ),
+        "interpretation": (
+            "Timing candidates exclude acquisition and burst-suppressed frames. "
+            "Slot outcomes can cross report boundaries; not a rejection accuracy rate. "
+            "Shadow counts are descriptive, not a counterfactual replay."
+        ),
+    }
+
+
 def log_timestamp(line):
     """Require an explicit timestamp, such as docker logs --timestamps."""
     value = line.split(maxsplit=1)[0]
@@ -57,6 +157,7 @@ def analyze_log(path, start, end):
         "paired_receiver_summaries": 0,
     }
     if path is None:
+        report["timing"] = timing_summary(report)
         return report
     summaries = {}
     with Path(path).open(encoding="utf-8") as stream:
@@ -183,6 +284,7 @@ def analyze_log(path, start, end):
     report["available"] = bool(
         report["groups"] or report["queue_reports"] or report["health_reports"]
     )
+    report["timing"] = timing_summary(report)
     return report
 
 

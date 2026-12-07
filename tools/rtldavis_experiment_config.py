@@ -15,6 +15,7 @@ DEFAULT_THRESHOLDS = {
     "max_usb_errors": 0,
     "max_capture_write_failures": 0,
     "max_dropped_captures": 0,
+    "min_timing_candidates": 0,
     "min_unique_iss_reports": 100,
     "min_aligned_receiver_peak_mph": 25.0,
     "min_calibration_mae_improvement_percent": 0.0,
@@ -26,6 +27,7 @@ COUNT_THRESHOLDS = {
     "max_capture_write_failures",
     "max_dropped_captures",
     "min_unique_iss_reports",
+    "min_timing_candidates",
 }
 PERCENT_THRESHOLDS = {
     "min_archive_coverage_percent",

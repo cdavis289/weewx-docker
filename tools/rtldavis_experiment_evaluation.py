@@ -210,6 +210,52 @@ def rf_checks(report, policy):
             if role == "baseline" and item["status"] == "FAIL":
                 item["status"] = "WARNING"
             checks.append(item)
+    # Legacy experiments retain their original acceptance rules. New runs
+    # can explicitly require complete candidate 5 timing evidence.
+    timing_minimum = policy.get("min_timing_candidates", 0)
+    if timing_minimum:
+        log = rf.get("candidate", {}).get("log", {})
+        timing = log.get("timing", {})
+        coverage = (
+            log.get("groups", {}).get("receiver", {}).get("nominal_coverage_percent")
+        )
+        _, outcome_complete = counter_evidence(
+            log,
+            "receiver",
+            tuple(
+                f"timing_rejection_{outcome}"
+                for outcome in ("recovered", "missed", "unresolved")
+            ),
+            minimum,
+        )
+        _, gust_complete = counter_evidence(
+            log, "gust_storage", ("duplicate_receiver_triggers",), minimum
+        )
+        complete = (
+            number(coverage)
+            and coverage >= minimum
+            and outcome_complete
+            and gust_complete
+            and timing.get("counter_consistent") is True
+        )
+        checks.append(
+            check(
+                "candidate_timing_candidates",
+                timing.get("candidate_count"),
+                timing_minimum,
+                sufficient=complete,
+                evidence=True,
+            )
+        )
+        consistency = timing.get("counter_consistent")
+        checks.append(
+            check(
+                "candidate_timing_counter_consistency",
+                int(consistency) if type(consistency) is bool else None,
+                1,
+                sufficient=complete,
+            )
+        )
     return section(checks)
 
 

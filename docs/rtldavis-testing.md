@@ -1083,3 +1083,31 @@ shutdown work.
 Do not remove Docker init when customizing the testing service.
 Production WeeWX containers may also benefit from this setting,
 but production configuration changes must be evaluated separately.
+
+## Candidate 5 timing diagnostics ##
+
+The existing comparison command automatically summarizes candidate 5 RF
+counters when timestamped logs are supplied. The timing object in each
+role's log metadata includes disjoint accepted/rejected error bins,
+percentile upper bins (not exact quantiles), shadow threshold counts,
+early/late rejections, per-slot recovery outcomes and suppressed duplicate
+receiver gust triggers. Missing or partially observed counters remain null.
+Acquisition and burst-suppressed frames are outside the timing population.
+Slot outcomes may cross summary boundaries; do not equate candidate counts
+with resolved slots or infer false rejection rates from these totals.
+
+For a candidate 5 experiment, explicitly add the following policy override
+to the experiment configuration's thresholds object:
+
+```json
+{
+  "min_timing_candidates": 1000
+}
+```
+
+This requires complete candidate timing and gust deduplication evidence,
+consistent timing counters and the specified minimum number of timing
+candidates. The default is zero (legacy acceptance policy unchanged).
+A timing rejection or missed slot is not by itself proof of receiver fault;
+review recovery outcomes with matched reception and retained captures.
+The evaluator remains advisory and does not operate either receiver.
