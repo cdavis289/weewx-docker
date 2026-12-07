@@ -85,6 +85,26 @@ class WindTests(unittest.TestCase):
         self.assertEqual(result["unique_qualified_iss_reports"]["raw"]["count"], 1)
         self.assertEqual(result["repeated_qualified_reports"], 1)
 
+    def test_corroborated_wind(self):
+        """A 163 mph receiver spike cannot qualify against calm baseline wind."""
+        normal = wind_row()
+        spike = wind_row(840)
+        spike["windGust10RxAtIss"] = 163.25
+        records = {600: normal, 900: spike}
+        baseline = {
+            300: {"usUnits": 1, "windGust": 3},
+            600: {"usUnits": 1, "windGust": 11},
+            900: {"usUnits": 1, "windGust": 5},
+        }
+        result = analyze(
+            WIND_FIELDS, records, normalize, describe, baseline=baseline
+        )
+        self.assertEqual(result["unique_qualified_aligned_peak_mph"], 163.25)
+        screened = result["corroborated"]
+        self.assertEqual(screened["aligned_peak_mph"], 10.5)
+        self.assertEqual(screened["excluded_disagreement"], 1)
+        self.assertEqual(screened["pairs"]["raw"]["count"], 1)
+
     def test_alignment(self):
         """Preserve signed alignment errors and age consistency."""
         result = analyze(WIND_FIELDS, {600: wind_row()}, normalize, describe)

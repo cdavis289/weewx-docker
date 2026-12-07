@@ -292,6 +292,7 @@ def compare(
                 min_span=min_history_span,
                 max_age=max_iss_age,
                 min_samples=min_iss_samples,
+                baseline=baseline if label == "candidate" else None,
             )
             for label, fields, records in (
                 ("baseline", baseline_fields, baseline),
@@ -355,6 +356,7 @@ def print_report(report):
                 "repeated_qualified_reports",
                 "excluded_pairs",
                 "quality_flags",
+                "corroborated",
                 "current_minus_aligned_receiver",
                 "archive_end_minus_iss_timestamp_minus_age_seconds",
             ):

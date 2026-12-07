@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 # Third-Party Libraries
 from rtldavis_experiment_config import timestamp
@@ -192,31 +192,49 @@ class EvidenceTests(unittest.TestCase):
             popen.assert_not_called()
 
     def test_log_retrieval(self):
-        """Filter both streams using a fixed read-only Docker command."""
-        process = MagicMock()
-        process.__enter__.return_value = process
-        process.poll.return_value = 0
-        process.returncode = 0
-
-        def fake_popen(command, stdout, stderr):
-            self.assertEqual(
-                command[1:],
-                ["logs", "--timestamps", "--until", END, "--since", START, CONTAINER],
-            )
-            stdout.write((START + " excluded\n" + END + " included\n").encode())
-            stderr.write(b"invalid log line\n")
-            return process
-
-        with (
-            patch("rtldavis_experiment_logs.shutil.which", return_value="/bin/sh"),
-            patch("rtldavis_experiment_logs.subprocess.Popen", side_effect=fake_popen),
+        """Filter both streams before enforcing the retained-output limit."""
+        fixture = self.root / "docker-fixture"
+        fixture.write_text(
+            "#!/bin/sh\n"
+            "i=0\n"
+            "while [ \"$i\" -lt 2000 ]; do\n"
+            "  printf '%s\\n' 'unrelated high-volume message'\n"
+            "  i=$((i + 1))\n"
+            "done\n"
+            f"printf '%s\\n' '{START} RF health excluded'\n"
+            f"printf '%s\\n' '{END} RF health included'\n"
+            "printf '%s\\n' 'RF diagnostics malformed' >&2\n",
+            encoding="utf-8",
+        )
+        fixture.chmod(0o700)
+        with patch(
+            "rtldavis_experiment_logs.shutil.which", return_value=str(fixture)
         ):
-            lines, metadata = retrieve_logs(CONTAINER, START, END)
-            self.assertEqual(lines, [END + " included"])
+            lines, metadata = retrieve_logs(CONTAINER, START, END, max_bytes=1024)
+            self.assertEqual(
+                lines, [END + " RF health included", "RF diagnostics malformed"]
+            )
             self.assertEqual(metadata["unparsed_lines"], 1)
+            self.assertGreater(metadata["output_bytes"], 1024)
+            self.assertEqual(metadata["discarded_non_rf_lines"], 2000)
+            self.assertIsNone(metadata["failure"])
             lines, metadata = retrieve_logs(CONTAINER, START, END, max_bytes=1)
             self.assertEqual(lines, [])
             self.assertEqual(metadata["failure"], "output_limit")
+
+    def test_chunk_recovery(self):
+        """Recover a failed full range without falling back to newest logs."""
+        responses = [
+            ([], {"method": "range", "failure": "scan_limit"}),
+            response(summaries(5) + summaries(10)),
+        ]
+        with patch(
+            "rtldavis_experiment_recovery.retrieve_logs", side_effect=responses
+        ) as retrieve:
+            result = collect_logs(CONTAINER, START, END, self.root / "saved.log")
+        self.assertTrue(result["final"]["target_met"])
+        self.assertEqual(retrieve.call_count, 2)
+        self.assertIn("chunk_start", result["attempts"][1])
 
     def test_manifest_integrity(self):
         """Detect modified, missing and additional files after relocation."""

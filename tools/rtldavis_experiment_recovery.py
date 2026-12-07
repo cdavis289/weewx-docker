@@ -1,6 +1,7 @@
 """Merge bounded log retrievals and explicitly supplied historical evidence."""
 
 # Standard Python Libraries
+from datetime import datetime, timezone
 import math
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import tempfile
 
 # Third-Party Libraries
 from rtldavis_experiment_config import timestamp
-from rtldavis_experiment_logs import MAX_BYTES, retrieve_logs
+from rtldavis_experiment_logs import MAX_BYTES, relevant, retrieve_logs
 from rtldavis_rf_comparison import analyze_log, log_timestamp
 
 GROUPS = (
@@ -21,6 +22,8 @@ GROUPS = (
     "gust_storage",
 )
 TAILS = (5000, 25000, 100000)
+MAX_CHUNKS = 28
+CHUNK_SECONDS = 21600
 
 
 def normalize_record(line):
@@ -83,10 +86,13 @@ def historical_records(path, lower, upper):
             if total > MAX_BYTES:
                 raise ValueError("Historical log exceeded size limit")
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if not relevant(line):
+                continue
             try:
                 epoch = log_timestamp(line)
             except (ValueError, IndexError, OverflowError):
                 unparsed += 1
+                records.add(line)
                 continue
             if lower < epoch <= upper:
                 records.add(line)
@@ -128,7 +134,7 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
                 raise ValueError("Merged log exceeded size limit")
             records.update(unique)
             retained_bytes += size
-            ordered = sorted(records, key=lambda line: (log_timestamp(line), line))
+            ordered = sorted(records)
             with scratch.open("w", encoding="utf-8") as stream:
                 for line in ordered:
                     stream.write(line + "\n")
@@ -149,6 +155,26 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
         if historical is not None:
             new, metadata = historical_records(historical, lower, upper)
             result = merge(new, metadata)
+        if not result["target_met"] and attempts[0].get("failure") in {
+            "scan_limit", "timeout", "output_limit"
+        }:
+            # Retry bounded six-hour ranges; overlap one second so a
+            # boundary record is not lost to Docker timestamp rounding.
+            cursor = lower
+            for _ in range(MAX_CHUNKS):
+                if cursor >= upper or result["target_met"]:
+                    break
+                boundary = min(cursor + CHUNK_SECONDS, upper)
+                chunk_start = datetime.fromtimestamp(
+                    max(lower, cursor - 1), timezone.utc
+                ).isoformat()
+                chunk_end = datetime.fromtimestamp(boundary, timezone.utc).isoformat()
+                new, metadata = retrieve_logs(container_id, chunk_start, chunk_end)
+                result = merge(
+                    set(new),
+                    {**metadata, "chunk_start": chunk_start, "chunk_end": chunk_end},
+                )
+                cursor = boundary
         for tail in TAILS:
             if result["target_met"]:
                 break

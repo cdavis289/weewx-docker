@@ -260,13 +260,14 @@ def rf_checks(report, policy):
 
 
 def wind_checks(report, policy):
-    """Require qualified unique observations and stronger-wind evidence."""
+    """Require corroborated qualified observations and stronger-wind evidence."""
     wind = report.get("wind_validation", {}).get("candidate", {})
-    pairs = wind.get("unique_qualified_iss_reports", {})
+    corroborated = wind.get("corroborated") or {}
+    pairs = corroborated.get("pairs", {})
     raw = pairs.get("raw", {})
     corrected = pairs.get("corrected", {})
     count = raw.get("count")
-    peak = wind.get("unique_qualified_aligned_peak_mph")
+    peak = corroborated.get("aligned_peak_mph")
     count_check = check(
         "unique_qualified_iss_reports",
         count,

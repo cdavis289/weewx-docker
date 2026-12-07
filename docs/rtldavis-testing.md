@@ -717,16 +717,19 @@ Snapshots are independently consistent, not simultaneous, and can
 contain rows outside the evaluation window. The evaluator restricts
 its queries to the configured window.
 
-The collector first retrieves timestamped Docker logs for the
-requested range. If provided, baseline-log and candidate-log are
+The collector streams timestamped Docker logs for the requested range,
+retaining only RF diagnostics and RF health messages (including malformed
+RF messages). Non-RF lines are discarded before the retained-byte limit. If provided, baseline-log and candidate-log are
 merged as operator-supplied historical evidence. When the coverage
-target is not met, bounded tail requests of 5000, 25000 and 100000
+target is not met after applicable chunk retries, bounded tail requests of 5000, 25000 and 100000
 lines are attempted in order. Useful records from earlier attempts
 are retained. Equivalent UTC fractional timestamp padding is
 normalized without rounding nanosecond text; differing message
-content is preserved. Each retrieval and the merged log have a
-32 MiB retained-output limit. The subprocess output size is
-monitored, not enforced as a strict temporary disk quota.
+content is preserved. Each retrieval and the merged log have a 32 MiB retained-output limit.
+Each retrieval also has a 512 MiB raw scan cap, 1 MiB maximum line size
+and a timeout. A failed range due to timeout or size limits is retried
+in up to 28 six-hour chunks before bounded tail fallback. Saved logs
+are RF evidence, not complete application logs.
 
 Nominal coverage is assessed across all six RF summary groups.
 Collection reports include retrieval attempts, anomaly counts and
@@ -1111,3 +1114,16 @@ candidates. The default is zero (legacy acceptance policy unchanged).
 A timing rejection or missed slot is not by itself proof of receiver fault;
 review recovery outcomes with matched reception and retained captures.
 The evaluator remains advisory and does not operate either receiver.
+
+## Corroborated wind acceptance ##
+
+Wind acceptance now uses qualified ISS-aligned receiver observations whose
+peak agrees with the maximum baseline archive gust in the associated
+window (within 5 mph or 25 percent of the baseline, whichever is larger).
+Missing baseline evidence and disagreement are counted separately. The
+original unfiltered and quality-filtered statistics remain in the report.
+The minimum report count, peak and MAE improvement use the corroborated
+subset. This conservative screen is not independent anemometer calibration;
+shared transmitter faults and archive timing differences can still affect
+agreement. Review raw anomalies and controlled-test evidence separately.
+No archive observations are changed or deleted.

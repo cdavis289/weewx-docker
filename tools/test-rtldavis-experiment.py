@@ -71,9 +71,12 @@ def report():
         "wind_validation": {
             "candidate": {
                 "unique_qualified_aligned_peak_mph": 30,
-                "unique_qualified_iss_reports": {
-                    "raw": {"count": 200, "mae": 1.2},
-                    "corrected": {"count": 200, "mae": 0.5},
+                "corroborated": {
+                    "aligned_peak_mph": 30,
+                    "pairs": {
+                        "raw": {"count": 200, "mae": 1.2},
+                        "corrected": {"count": 200, "mae": 0.5},
+                    },
                 },
             }
         },
@@ -214,14 +217,14 @@ class EvaluationTests(unittest.TestCase):
         for peak, mae in ((16, 1.2), (30, 0)):
             data = report()
             wind = data["wind_validation"]["candidate"]
-            wind["unique_qualified_aligned_peak_mph"] = peak
-            wind["unique_qualified_iss_reports"]["raw"]["mae"] = mae
+            wind["corroborated"]["aligned_peak_mph"] = peak
+            wind["corroborated"]["pairs"]["raw"]["mae"] = mae
             self.assertEqual(evaluate(data, self.policy)["status"], "INSUFFICIENT DATA")
 
     def test_wind_regression(self):
         """Sufficient evidence of degraded calibration fails."""
         data = report()
-        data["wind_validation"]["candidate"]["unique_qualified_iss_reports"][
+        data["wind_validation"]["candidate"]["corroborated"]["pairs"][
             "corrected"
         ]["mae"] = 2
         self.assertEqual(evaluate(data, self.policy)["status"], "FAIL")
