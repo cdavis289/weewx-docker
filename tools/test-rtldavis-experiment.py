@@ -148,6 +148,31 @@ class EvaluationTests(unittest.TestCase):
         result = evaluate(report(), self.policy)
         self.assertEqual(result["status"], "PASS")
 
+    def test_candidate5_policy_requires_timing(self):
+        """Opt-in timing evidence cannot pass with legacy logs."""
+        self.policy["min_timing_candidates"] = 100
+        self.assertEqual(evaluate(report(), self.policy)["status"],
+                         "INSUFFICIENT DATA")
+
+    def test_candidate5_policy_complete_and_inconsistent(self):
+        """Complete counters pass; contradictory histograms fail."""
+        self.policy["min_timing_candidates"] = 100
+        data = report()
+        log = data["rf_diagnostics"]["candidate"]["log"]
+        log["timing"] = {"candidate_count": 100, "counter_consistent": True}
+        for group, counters in (
+            ("receiver", ("timing_rejection_recovered",
+                          "timing_rejection_missed",
+                          "timing_rejection_unresolved")),
+            ("gust_storage", ("duplicate_receiver_triggers",)),
+        ):
+            item = log["groups"][group]
+            item["counter_totals"].update(dict.fromkeys(counters, 0))
+            item["counter_observations"].update(dict.fromkeys(counters, 288))
+        self.assertEqual(evaluate(data, self.policy)["status"], "PASS")
+        log["timing"]["counter_consistent"] = False
+        self.assertEqual(evaluate(data, self.policy)["status"], "FAIL")
+
     def test_missing_rf(self):
         """Unavailable baseline diagnostics must not pass."""
         data = report()
