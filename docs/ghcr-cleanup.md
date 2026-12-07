@@ -13,6 +13,16 @@ It checks package identity immediately before each deletion and verifies
 remaining package versions, tags and manifest bytes after each batch.
 A JSON Lines journal records attempts and confirmed deletions.
 
+Live verification uses up to four independent read-only registry clients.
+Each expected digest and tag is checked, and the API inventory and registry
+tag list are checked before and after each sweep. Deletion is sequential.
+When the authorized maximum is reached, one full global verification also
+serves as the last batch verification. Earlier batches still require a full
+package sweep before another batch may begin. Progress logs identify the
+current phase, worker counts, REST budget and confirmed deletion count.
+Parallel request throughput depends on registry response time and throttling;
+errors still block further deletion.
+
 The Build, Container Rescan and Container Retention workflows share a
 queued concurrency group. This deliberately serializes these workflows.
 Before any apply, wait for older workflow revisions to finish, and do
