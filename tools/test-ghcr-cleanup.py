@@ -187,8 +187,9 @@ class CleanupTests(unittest.TestCase):
             [call.args for call in client.manifest.call_args_list],
             [(key(1),), (key(2),)],
         )
-        self.assertTrue(
-            all(call.kwargs == {"live": True} for call in client.manifest.call_args_list)
+        self.assertEqual(
+            [call.kwargs for call in client.manifest.call_args_list],
+            [{"live": True}, {"live": True}],
         )
         client.close.assert_called_once()
 
@@ -217,9 +218,7 @@ class CleanupTests(unittest.TestCase):
         ):
             verify("weewx", versions, registry)
         self.assertEqual(worker.call_count, 4)
-        checked = [
-            digest for call in worker.call_args_list for digest, _ in call.args[1]
-        ]
+        checked = [item for call in worker.call_args_list for item, _ in call.args[1]]
         self.assertCountEqual(checked, versions)
         self.assertEqual(registry.tags.call_count, 2)
 
@@ -251,6 +250,68 @@ class CleanupTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "Inventory changed"),
         ):
             verify("weewx", versions, registry)
+
+    def test_final_batch_uses_global_verification(self):
+        """Do not repeat the last package sweep or skip intermediate sweeps."""
+        versions = {
+            key(n): {"updated_at": "2026-01-01", "tags": [], "id": n}
+            for n in range(1, 102)
+        }
+        live = versions.copy()
+        manifests = {item: {"mediaType": IMAGE} for item in versions}
+        refs = {item: set() for item in versions}
+
+        def classify(package, expected, *args):
+            return [{"digest": item, "status": "eligible"} for item in expected]
+
+        def target(row):
+            item = key(row[0]["id"])
+            return {item: live[item]}
+
+        def delete(package, version_id):
+            del live[key(version_id)]
+
+        def read_target(*args):
+            return json.dumps({"id": int(args[-1].rsplit("/", 1)[-1])})
+
+        sweep = Mock()
+        check = Mock()
+        audit_log = Mock()
+        with patch.multiple(
+            "ghcr_retention_executor",
+            PACKAGES=("weewx",),
+            guard=Mock(),
+            pull_requests=Mock(return_value={}),
+            package_versions=Mock(side_effect=lambda package: live.copy()),
+            Registry=Mock(),
+            snapshot=Mock(return_value=(manifests, refs)),
+            evaluate=Mock(side_effect=classify),
+            inventory=Mock(side_effect=target),
+            command=Mock(side_effect=read_target),
+            delete_version=Mock(side_effect=delete),
+            verify=check,
+            verify_all=sweep,
+            journal=audit_log,
+            budget=Mock(return_value=5000),
+        ):
+            self.assertEqual(execute({}, "bulk", 101, None), 101)
+        self.assertEqual(
+            [call.args[2] for call in sweep.call_args_list],
+            ["pre-deletion", "final"],
+        )
+        self.assertEqual(
+            [call.kwargs["full"] for call in check.call_args_list],
+            [False, True, False],
+        )
+        self.assertEqual(
+            [
+                call.kwargs["deleted"]
+                for call in audit_log.call_args_list
+                if call.args[1] == "verified"
+            ],
+            [100, 101],
+        )
+        self.assertEqual(live, {})
 
     def test_invalid_target(self):
         """Limit deletion targets to known package names and integer IDs."""
