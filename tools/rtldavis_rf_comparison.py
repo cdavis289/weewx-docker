@@ -41,23 +41,21 @@ def timing_summary(report):
     gust = report["groups"].get("gust_storage", {})
     bins = {
         disposition: {
-            bucket: complete_counter(
-                receiver, f"timing_{disposition}_le_{bucket}_ms"
-            )
+            bucket: complete_counter(receiver, f"timing_{disposition}_le_{bucket}_ms")
             for bucket in TIMING_BUCKETS
         }
         for disposition in ("accepted", "rejected")
     }
     counts = {
         disposition: (
-            sum(values.values()) if all(v is not None for v in values.values())
+            sum(values.values())
+            if all(v is not None for v in values.values())
             else None
         )
         for disposition, values in bins.items()
     }
     total = (
-        sum(counts.values()) if all(v is not None for v in counts.values())
-        else None
+        sum(counts.values()) if all(v is not None for v in counts.values()) else None
     )
     shadow = {
         str(ms): complete_counter(receiver, f"timing_shadow_over_{ms}_ms")

@@ -151,8 +151,7 @@ class EvaluationTests(unittest.TestCase):
     def test_candidate5_policy_requires_timing(self):
         """Opt-in timing evidence cannot pass with legacy logs."""
         self.policy["min_timing_candidates"] = 100
-        self.assertEqual(evaluate(report(), self.policy)["status"],
-                         "INSUFFICIENT DATA")
+        self.assertEqual(evaluate(report(), self.policy)["status"], "INSUFFICIENT DATA")
 
     def test_candidate5_policy_complete_and_inconsistent(self):
         """Complete counters pass; contradictory histograms fail."""
@@ -161,9 +160,14 @@ class EvaluationTests(unittest.TestCase):
         log = data["rf_diagnostics"]["candidate"]["log"]
         log["timing"] = {"candidate_count": 100, "counter_consistent": True}
         for group, counters in (
-            ("receiver", ("timing_rejection_recovered",
-                          "timing_rejection_missed",
-                          "timing_rejection_unresolved")),
+            (
+                "receiver",
+                (
+                    "timing_rejection_recovered",
+                    "timing_rejection_missed",
+                    "timing_rejection_unresolved",
+                ),
+            ),
             ("gust_storage", ("duplicate_receiver_triggers",)),
         ):
             item = log["groups"][group]

@@ -216,8 +216,8 @@ def rf_checks(report, policy):
     if timing_minimum:
         log = rf.get("candidate", {}).get("log", {})
         timing = log.get("timing", {})
-        coverage = log.get("groups", {}).get("receiver", {}).get(
-            "nominal_coverage_percent"
+        coverage = (
+            log.get("groups", {}).get("receiver", {}).get("nominal_coverage_percent")
         )
         _, outcome_complete = counter_evidence(
             log,

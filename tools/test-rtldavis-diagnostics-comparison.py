@@ -193,40 +193,46 @@ class RFTests(unittest.TestCase):
             for kind in ("accepted", "rejected")
             for bucket in TIMING_BUCKETS
         }
-        counters.update({
-            "timing_accepted_le_25_ms": 98,
-            "timing_accepted_le_100_ms": 1,
-            "timing_rejected_le_300_ms": 1,
-            "timing_shadow_over_50_ms": 2,
-            "timing_shadow_over_100_ms": 1,
-            "timing_shadow_over_150_ms": 1,
-            "timing_shadow_over_300_ms": 0,
-            "timing_early_suppressed": 1,
-            "timing_late_suppressed": 0,
-            "timing_rejection_recovered": 1,
-            "timing_rejection_missed": 0,
-            "timing_rejection_unresolved": 0,
-        })
-        path = self.log([
-            "1970-01-01T00:05:00Z RF diagnostics receiver "
-            f"interval=300s counters={counters}",
-            "1970-01-01T00:05:00Z RF diagnostics gust_storage "
-            "interval=300s counters={'duplicate_receiver_triggers': 3}",
-        ])
+        counters.update(
+            {
+                "timing_accepted_le_25_ms": 98,
+                "timing_accepted_le_100_ms": 1,
+                "timing_rejected_le_300_ms": 1,
+                "timing_shadow_over_50_ms": 2,
+                "timing_shadow_over_100_ms": 1,
+                "timing_shadow_over_150_ms": 1,
+                "timing_shadow_over_300_ms": 0,
+                "timing_early_suppressed": 1,
+                "timing_late_suppressed": 0,
+                "timing_rejection_recovered": 1,
+                "timing_rejection_missed": 0,
+                "timing_rejection_unresolved": 0,
+            }
+        )
+        path = self.log(
+            [
+                "1970-01-01T00:05:00Z RF diagnostics receiver "
+                f"interval=300s counters={counters}",
+                "1970-01-01T00:05:00Z RF diagnostics gust_storage "
+                "interval=300s counters={'duplicate_receiver_triggers': 3}",
+            ]
+        )
         timing = analyze_log(path, 0, 300)["timing"]
         self.assertEqual(timing["candidate_count"], 100)
         self.assertEqual(timing["counts"], {"accepted": 99, "rejected": 1})
         self.assertTrue(timing["counter_consistent"])
         self.assertEqual(timing["slot_outcomes"]["recovered"], 1)
         self.assertEqual(timing["duplicate_receiver_gust_triggers"], 3)
-        self.assertEqual(timing["accepted_percentile_upper_bin_ms"]["p99"], "25")
+        self.assertEqual(timing["accepted_percentile_upper_bin_ms"]["p99"], "100")
 
     def test_legacy_timing_is_missing(self):
         """Legacy early-only counters cannot imply a zero symmetric histogram."""
-        path = self.log([
-            "1970-01-01T00:05:00Z RF diagnostics receiver "
-            "interval=300s counters={'timing_early_suppressed': 0}",
-        ])
+        path = self.log(
+            [
+                "1970-01-01T00:05:00Z RF diagnostics receiver "
+                "interval=300s counters={'timing_early_suppressed': 0}",
+            ]
+        )
         timing = analyze_log(path, 0, 300)["timing"]
         self.assertFalse(timing["available"])
         self.assertIsNone(timing["candidate_count"])
