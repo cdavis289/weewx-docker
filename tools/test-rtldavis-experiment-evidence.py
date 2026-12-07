@@ -197,7 +197,7 @@ class EvidenceTests(unittest.TestCase):
         fixture.write_text(
             "#!/bin/sh\n"
             "i=0\n"
-            "while [ \"$i\" -lt 2000 ]; do\n"
+            'while [ "$i" -lt 2000 ]; do\n'
             "  printf '%s\\n' 'unrelated high-volume message'\n"
             "  i=$((i + 1))\n"
             "done\n"
@@ -207,7 +207,8 @@ class EvidenceTests(unittest.TestCase):
             encoding="utf-8",
         )
         fixture.chmod(0o700)
-        with patch("rtldavis_experiment_logs.shutil.which", return_value=str(fixture)):
+        docker_path = str(fixture)
+        with patch("rtldavis_experiment_logs.shutil.which", return_value=docker_path):
             lines, metadata = retrieve_logs(CONTAINER, START, END, max_bytes=1024)
             expected = [END + " RF health included", "RF diagnostics malformed"]
             self.assertEqual(lines, expected)
