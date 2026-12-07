@@ -156,7 +156,9 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
             new, metadata = historical_records(historical, lower, upper)
             result = merge(new, metadata)
         if not result["target_met"] and attempts[0].get("failure") in {
-            "scan_limit", "timeout", "output_limit"
+            "scan_limit",
+            "timeout",
+            "output_limit",
         }:
             # Retry bounded six-hour ranges; overlap one second so a
             # boundary record is not lost to Docker timestamp rounding.

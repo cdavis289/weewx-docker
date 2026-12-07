@@ -224,9 +224,9 @@ class EvaluationTests(unittest.TestCase):
     def test_wind_regression(self):
         """Sufficient evidence of degraded calibration fails."""
         data = report()
-        data["wind_validation"]["candidate"]["corroborated"]["pairs"][
-            "corrected"
-        ]["mae"] = 2
+        data["wind_validation"]["candidate"]["corroborated"]["pairs"]["corrected"][
+            "mae"
+        ] = 2
         self.assertEqual(evaluate(data, self.policy)["status"], "FAIL")
 
     def test_crossover_summary(self):

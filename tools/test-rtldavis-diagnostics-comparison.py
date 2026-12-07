@@ -96,9 +96,7 @@ class WindTests(unittest.TestCase):
             600: {"usUnits": 1, "windGust": 11},
             900: {"usUnits": 1, "windGust": 5},
         }
-        result = analyze(
-            WIND_FIELDS, records, normalize, describe, baseline=baseline
-        )
+        result = analyze(WIND_FIELDS, records, normalize, describe, baseline=baseline)
         self.assertEqual(result["unique_qualified_aligned_peak_mph"], 163.25)
         screened = result["corroborated"]
         self.assertEqual(screened["aligned_peak_mph"], 10.5)

@@ -64,7 +64,8 @@ def corroborated_wind(rows, baseline, normalize):
             if stamp - 600 < end <= row["dateTime"]
         ]
         references = [
-            value for value in references
+            value
+            for value in references
             if value is not None and math.isfinite(value) and value >= 0
         ]
         if not references:
@@ -89,8 +90,14 @@ def corroborated_wind(rows, baseline, normalize):
 
 
 def analyze(
-    fields, records, normalize, describe, min_span=590, max_age=120, min_samples=180,
-    baseline=None
+    fields,
+    records,
+    normalize,
+    describe,
+    min_span=590,
+    max_age=120,
+    min_samples=180,
+    baseline=None,
 ):
     """Summarize archived gust data and advisory quality-filtered pairs."""
     if (
@@ -189,7 +196,8 @@ def analyze(
         ),
         "corroborated": (
             corroborated_wind(list(unique.values()), baseline, normalize)
-            if baseline is not None else None
+            if baseline is not None
+            else None
         ),
         "repeated_qualified_reports": len(filtered) - len(unique),
         "excluded_pairs": len(pairs) - len(filtered),

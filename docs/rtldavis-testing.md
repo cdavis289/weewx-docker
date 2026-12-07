@@ -719,13 +719,16 @@ its queries to the configured window.
 
 The collector streams timestamped Docker logs for the requested range,
 retaining only RF diagnostics and RF health messages (including malformed
-RF messages). Non-RF lines are discarded before the retained-byte limit. If provided, baseline-log and candidate-log are
+RF messages). Non-RF lines are discarded before the retained-byte limit.
+If provided, baseline-log and candidate-log are
 merged as operator-supplied historical evidence. When the coverage
-target is not met after applicable chunk retries, bounded tail requests of 5000, 25000 and 100000
+target is not met after applicable chunk retries, bounded tail requests
+of 5000, 25000 and 100000
 lines are attempted in order. Useful records from earlier attempts
 are retained. Equivalent UTC fractional timestamp padding is
 normalized without rounding nanosecond text; differing message
-content is preserved. Each retrieval and the merged log have a 32 MiB retained-output limit.
+content is preserved. Each retrieval and the merged log have a
+32 MiB retained-output limit.
 Each retrieval also has a 512 MiB raw scan cap, 1 MiB maximum line size
 and a timeout. A failed range due to timeout or size limits is retried
 in up to 28 six-hour chunks before bounded tail fallback. Saved logs
