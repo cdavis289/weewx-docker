@@ -46,8 +46,58 @@ def calibration(rows):
     }
 
 
+def corroborated_wind(rows, baseline, normalize):
+    """Screen aligned peaks against independent receiver archive gusts.
+
+    Match the ten-minute window ending at the ISS report, including the
+    archive interval containing that report. This is corroboration, not
+    calibrated ground truth. Missing reference evidence remains missing.
+    """
+    qualified = []
+    excluded = 0
+    missing = 0
+    for row in rows:
+        stamp = row["windGust10Timestamp"]
+        references = [
+            normalize("windGust", record.get("windGust"), record["usUnits"])
+            for end, record in baseline.items()
+            if stamp - 600 < end <= row["dateTime"]
+        ]
+        references = [
+            value
+            for value in references
+            if value is not None and math.isfinite(value) and value >= 0
+        ]
+        if not references:
+            missing += 1
+            continue
+        reference = max(references)
+        peak = row["windGust10RxAtIss"]
+        # Conservative screen: agreement within 5 mph or 25% of reference.
+        if abs(peak - reference) > max(5.0, 0.25 * reference):
+            excluded += 1
+            continue
+        qualified.append(row)
+    return {
+        "pairs": calibration(qualified),
+        "aligned_peak_mph": max(
+            (row["windGust10RxAtIss"] for row in qualified), default=None
+        ),
+        "excluded_disagreement": excluded,
+        "missing_reference": missing,
+        "interpretation": "Independent receiver agreement, not absolute accuracy.",
+    }
+
+
 def analyze(
-    fields, records, normalize, describe, min_span=590, max_age=120, min_samples=180
+    fields,
+    records,
+    normalize,
+    describe,
+    min_span=590,
+    max_age=120,
+    min_samples=180,
+    baseline=None,
 ):
     """Summarize archived gust data and advisory quality-filtered pairs."""
     if (
@@ -143,6 +193,11 @@ def analyze(
         "unique_qualified_iss_reports": calibration(list(unique.values())),
         "unique_qualified_aligned_peak_mph": max(
             (row["windGust10RxAtIss"] for row in unique.values()), default=None
+        ),
+        "corroborated": (
+            corroborated_wind(list(unique.values()), baseline, normalize)
+            if baseline is not None
+            else None
         ),
         "repeated_qualified_reports": len(filtered) - len(unique),
         "excluded_pairs": len(pairs) - len(filtered),
