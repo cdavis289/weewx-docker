@@ -209,7 +209,8 @@ class EvidenceTests(unittest.TestCase):
         fixture.chmod(0o700)
         with patch("rtldavis_experiment_logs.shutil.which", return_value=str(fixture)):
             lines, metadata = retrieve_logs(CONTAINER, START, END, max_bytes=1024)
-            self.assertEqual(lines, [END + " RF health included", "RF diagnostics malformed"])
+            expected = [END + " RF health included", "RF diagnostics malformed"]
+            self.assertEqual(lines, expected)
             self.assertEqual(metadata["unparsed_lines"], 1)
             self.assertGreater(metadata["output_bytes"], 1024)
             self.assertEqual(metadata["discarded_non_rf_lines"], 2000)
