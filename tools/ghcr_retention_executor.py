@@ -1,12 +1,14 @@
 """Plan and execute bounded GHCR cleanup from fresh registry evidence."""
 
 # Standard Python Libraries
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
 import re
 import shutil
 import subprocess  # nosec B404
+import time
 
 # Third-Party Libraries
 from ghcr_retention_policy import (
@@ -22,6 +24,7 @@ from ghcr_retention_policy import (
 from ghcr_retention_registry import Registry, package_versions, pull_requests
 
 LIMITS = {"pilot": 25, "routine": 100, "bulk": 2000}
+VERIFY_WORKERS = 4
 
 
 def parse_maximum(value):
@@ -131,19 +134,71 @@ def snapshot(package, versions, registry):
     return manifests, refs
 
 
+def verify_rows(package, rows, full, worker):
+    """Verify a disjoint slice using a private, uncached registry client."""
+    registry = Registry(package)
+    try:
+        for count, (key, row) in enumerate(rows, 1):
+            for tag in row["tags"]:
+                registry.verify_tag(tag, key)
+            if full:
+                registry.manifest(key, live=True)
+            if count % 100 == 0 or count == len(rows):
+                print(
+                    f"{package}: verification worker {worker}: "
+                    f"{count}/{len(rows)} versions",
+                    flush=True,
+                )
+    finally:
+        registry.close()
+    return len(rows)
+
+
 def verify(package, expected, registry, full=True):
-    """Check every remaining identity and live tag, and optionally manifests."""
+    """Verify live identities and tags with bounded parallel read-only checks."""
+    started = time.monotonic()
+    kind = "full live" if full else "tag"
+    print(f"{package}: starting {kind} verification", flush=True)
     if package_versions(package) != expected:
         raise RuntimeError(f"Unexpected inventory change: {package}")
     tags = {tag for row in expected.values() for tag in row["tags"]}
     if registry.tags() != tags:
         raise RuntimeError(f"Unexpected registry tag change: {package}")
-    for key, row in expected.items():
-        for tag in row["tags"]:
-            registry.verify_tag(tag, key)
-        if full:
-            # Force a live request even if immutable bytes are cached.
-            registry.manifest(key, live=True)
+
+    # Each worker has its own TLS connection and pull token. No cache is
+    # consulted for verification, and no mutation is submitted to this pool.
+    # Wait for every future; any worker failure prevents further deletion.
+    rows = sorted(expected.items())
+    workers = min(VERIFY_WORKERS, max(1, len(rows)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [
+            pool.submit(verify_rows, package, rows[i::workers], full, i + 1)
+            for i in range(workers)
+        ]
+        if sum(future.result() for future in futures) != len(rows):
+            raise RuntimeError(f"Incomplete live verification: {package}")
+
+    # Recheck both views after all workers have completed.
+    if registry.tags() != tags or package_versions(package) != expected:
+        raise RuntimeError(f"Inventory changed during verification: {package}")
+    elapsed = time.monotonic() - started
+    print(
+        f"{package}: {kind} verification passed for {len(rows)} versions "
+        f"in {elapsed:.1f}s",
+        flush=True,
+    )
+
+
+def verify_all(expected, registries, phase):
+    """Complete a full live sweep of every package with phase-level logging."""
+    started = time.monotonic()
+    print(f"Starting {phase} verification", flush=True)
+    for package, versions in expected.items():
+        verify(package, versions, registries[package], full=True)
+    print(
+        f"{phase} verification passed in {time.monotonic() - started:.1f}s",
+        flush=True,
+    )
 
 
 def journal(stream, event, **fields):
@@ -180,6 +235,7 @@ def execute(settings, mode, maximum, stream, cache=None):
     apply = mode != "dry-run"
     if apply:
         guard()
+    print(f"Starting fresh retention plan: {mode}, maximum {maximum}", flush=True)
     prs = pull_requests()
     initial = {package: package_versions(package) for package in PACKAGES}
     plans = {}
@@ -199,6 +255,7 @@ def execute(settings, mode, maximum, stream, cache=None):
                 datetime.now(timezone.utc),
             )
             plan = deletion_order(versions, manifests, refs, records)
+            print(f"{package}: {len(plan)} ordered deletion candidates", flush=True)
             plans[package] = plan
             evidence[package] = (manifests, refs)
             journal(
@@ -217,8 +274,7 @@ def execute(settings, mode, maximum, stream, cache=None):
         if not apply:
             journal(stream, "complete", deleted=0)
             return 0
-        for package, versions in initial.items():
-            verify(package, versions, registries[package], full=True)
+        verify_all(initial, registries, "pre-deletion")
         for package, plan in plans.items():
             expected = initial[package]
             registry = registries[package]
@@ -227,10 +283,15 @@ def execute(settings, mode, maximum, stream, cache=None):
                 batch = plan[: min(100, maximum - deleted)]
                 guard()
                 # Budget includes inventory pagination and final verification.
-                if budget() < 2 * len(batch) + 250:
+                remaining = budget()
+                print(
+                    f"{package}: batch of {len(batch)}; deleted {deleted}/{maximum}; "
+                    f"REST budget {remaining}",
+                    flush=True,
+                )
+                if remaining < 2 * len(batch) + 350:
                     journal(stream, "budget-stop", deleted=deleted)
-                    for name, versions in initial.items():
-                        verify(name, versions, registries[name], full=True)
+                    verify_all(initial, registries, "budget-stop final")
                     return deleted
                 if pull_requests() != prs:
                     raise RuntimeError("PR state changed before deletion")
@@ -259,8 +320,17 @@ def execute(settings, mode, maximum, stream, cache=None):
                     )
                     del expected[key]
                     deleted += 1
-                # Fail closed on unexpected cascading deletions or tag changes.
-                verify(package, expected, registry, full=True)
+                    print(
+                        f"{package}: deleted {deleted}/{maximum} (ID {row['id']})",
+                        flush=True,
+                    )
+                # The last authorized batch is followed immediately by a full
+                # global sweep. Do not repeat its package verification twice.
+                final_batch = deleted == maximum
+                if final_batch:
+                    verify_all(initial, registries, "final")
+                else:
+                    verify(package, expected, registry, full=True)
                 # Re-evaluate the remaining graph. A removed subject may leave
                 # a fallback attachment unresolved; never continue through it.
                 for key in batch:
@@ -279,8 +349,10 @@ def execute(settings, mode, maximum, stream, cache=None):
                 )
                 plan = deletion_order(expected, manifests, refs, records)
                 journal(stream, "verified", package=package, deleted=deleted)
-        for package, versions in initial.items():
-            verify(package, versions, registries[package], full=True)
+                if final_batch:
+                    journal(stream, "complete", deleted=deleted)
+                    return deleted
+        verify_all(initial, registries, "final")
         journal(stream, "complete", deleted=deleted)
         return deleted
     finally:

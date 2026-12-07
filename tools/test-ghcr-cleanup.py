@@ -3,7 +3,7 @@
 # Standard Python Libraries
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 # Third-Party Libraries
 from ghcr_retention_executor import (
@@ -12,6 +12,8 @@ from ghcr_retention_executor import (
     execute,
     guard,
     parse_maximum,
+    verify,
+    verify_rows,
 )
 
 INDEX = "application/vnd.oci.image.index.v1+json"
@@ -169,6 +171,147 @@ class CleanupTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "Active or waiting build.yml"),
             ):
                 guard()
+
+    def test_live_verification_worker(self):
+        """Check every tag and digest with a private uncached client."""
+        client = Mock()
+        rows = [(key(1), {"tags": ["old", "older"]}), (key(2), {"tags": []})]
+        with patch("ghcr_retention_executor.Registry", return_value=client) as create:
+            self.assertEqual(verify_rows("weewx", rows, True, 1), 2)
+        create.assert_called_once_with("weewx")
+        self.assertEqual(
+            [call.args for call in client.verify_tag.call_args_list],
+            [("old", key(1)), ("older", key(1))],
+        )
+        self.assertEqual(
+            [call.args for call in client.manifest.call_args_list],
+            [(key(1),), (key(2),)],
+        )
+        self.assertEqual(
+            [call.kwargs for call in client.manifest.call_args_list],
+            [{"live": True}, {"live": True}],
+        )
+        client.close.assert_called_once()
+
+    def test_verification_worker_closes_on_failure(self):
+        """Close the connection and propagate a live manifest failure."""
+        client = Mock()
+        client.manifest.side_effect = RuntimeError("missing manifest")
+        with (
+            patch("ghcr_retention_executor.Registry", return_value=client),
+            self.assertRaisesRegex(RuntimeError, "missing manifest"),
+        ):
+            verify_rows("weewx", [(key(1), {"tags": []})], True, 1)
+        client.close.assert_called_once()
+
+    def test_parallel_verification_covers_every_version(self):
+        """Partition the complete inventory without duplicate or missing rows."""
+        versions = {key(n): {"tags": []} for n in range(1, 18)}
+        registry = Mock()
+        registry.tags.return_value = set()
+        with (
+            patch("ghcr_retention_executor.package_versions", return_value=versions),
+            patch(
+                "ghcr_retention_executor.verify_rows",
+                side_effect=lambda package, rows, full, worker: len(rows),
+            ) as worker,
+        ):
+            verify("weewx", versions, registry)
+        self.assertEqual(worker.call_count, 4)
+        checked = [item for call in worker.call_args_list for item, _ in call.args[1]]
+        self.assertCountEqual(checked, versions)
+        self.assertEqual(registry.tags.call_count, 2)
+
+    def test_parallel_verification_propagates_failure(self):
+        """Do not report success when any parallel verification fails."""
+        versions = {key(1): {"tags": []}}
+        registry = Mock()
+        registry.tags.return_value = set()
+        with (
+            patch("ghcr_retention_executor.package_versions", return_value=versions),
+            patch(
+                "ghcr_retention_executor.verify_rows",
+                side_effect=RuntimeError("missing manifest"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "missing manifest"),
+        ):
+            verify("weewx", versions, registry)
+
+    def test_parallel_verification_detects_drift(self):
+        """Reject a changed inventory after the workers complete."""
+        versions = {key(1): {"tags": []}}
+        registry = Mock()
+        registry.tags.return_value = set()
+        with (
+            patch(
+                "ghcr_retention_executor.package_versions", side_effect=[versions, {}]
+            ),
+            patch("ghcr_retention_executor.verify_rows", return_value=1),
+            self.assertRaisesRegex(RuntimeError, "Inventory changed"),
+        ):
+            verify("weewx", versions, registry)
+
+    def test_final_batch_uses_global_verification(self):
+        """Do not repeat the last package sweep or skip intermediate sweeps."""
+        versions = {
+            key(n): {"updated_at": "2026-01-01", "tags": [], "id": n}
+            for n in range(1, 102)
+        }
+        live = versions.copy()
+        manifests = {item: {"mediaType": IMAGE} for item in versions}
+        refs = {item: set() for item in versions}
+
+        def classify(package, expected, *args):
+            return [{"digest": item, "status": "eligible"} for item in expected]
+
+        def target(row):
+            item = key(row[0]["id"])
+            return {item: live[item]}
+
+        def delete(package, version_id):
+            del live[key(version_id)]
+
+        def read_target(*args):
+            return json.dumps({"id": int(args[-1].rsplit("/", 1)[-1])})
+
+        sweep = Mock()
+        check = Mock()
+        audit_log = Mock()
+        with patch.multiple(
+            "ghcr_retention_executor",
+            PACKAGES=("weewx",),
+            guard=Mock(),
+            pull_requests=Mock(return_value={}),
+            package_versions=Mock(side_effect=lambda package: live.copy()),
+            Registry=Mock(),
+            snapshot=Mock(return_value=(manifests, refs)),
+            evaluate=Mock(side_effect=classify),
+            inventory=Mock(side_effect=target),
+            command=Mock(side_effect=read_target),
+            delete_version=Mock(side_effect=delete),
+            verify=check,
+            verify_all=sweep,
+            journal=audit_log,
+            budget=Mock(return_value=5000),
+        ):
+            self.assertEqual(execute({}, "bulk", 101, None), 101)
+        self.assertEqual(
+            [call.args[2] for call in sweep.call_args_list],
+            ["pre-deletion", "final"],
+        )
+        self.assertEqual(
+            [call.kwargs["full"] for call in check.call_args_list],
+            [False, True, False],
+        )
+        self.assertEqual(
+            [
+                call.kwargs["deleted"]
+                for call in audit_log.call_args_list
+                if call.args[1] == "verified"
+            ],
+            [100, 101],
+        )
+        self.assertEqual(live, {})
 
     def test_invalid_target(self):
         """Limit deletion targets to known package names and integer IDs."""
