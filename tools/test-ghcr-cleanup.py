@@ -2,16 +2,20 @@
 
 # Standard Python Libraries
 import json
+import subprocess  # nosec B404
 import unittest
 from unittest.mock import Mock, patch
 
 # Third-Party Libraries
 from ghcr_retention_executor import (
+    ApiError,
+    command,
     delete_version,
     deletion_order,
     execute,
     guard,
     parse_maximum,
+    recover,
     verify,
     verify_rows,
 )
@@ -293,6 +297,7 @@ class CleanupTests(unittest.TestCase):
             verify_all=sweep,
             journal=audit_log,
             budget=Mock(return_value=5000),
+            time=Mock(),
         ):
             self.assertEqual(execute({}, "bulk", 101, None), 101)
         self.assertEqual(
@@ -312,6 +317,104 @@ class CleanupTests(unittest.TestCase):
             [100, 101],
         )
         self.assertEqual(live, {})
+
+    def test_api_diagnostics(self):
+        """Report numeric status and rate hints without leaking response text."""
+        result = subprocess.CompletedProcess(
+            [],
+            1,
+            stdout="HTTP/2 403\nRetry-After: 90\nX-RateLimit-Remaining: 0\n\nprivate",
+            stderr="gh: secondary rate limit (HTTP 403) private",
+        )
+        error = ApiError("DELETE", result)
+        self.assertEqual(error.status, 403)
+        self.assertEqual(error.retry_after, 90)
+        self.assertTrue(error.rate_limited)
+        self.assertNotIn("private", str(error))
+
+    def test_command_extracts_body(self):
+        """Strip included response headers before decoding JSON."""
+        result = subprocess.CompletedProcess(
+            [], 0, stdout='HTTP/2 200\nX-Test: value\n\n{"ok": true}', stderr=""
+        )
+        with (
+            patch("ghcr_retention_executor.shutil.which", return_value="/usr/bin/gh"),
+            patch("ghcr_retention_executor.subprocess.run", return_value=result),
+        ):
+            self.assertEqual(
+                json.loads(command("--method", "GET", "/rate_limit")), {"ok": True}
+            )
+
+    def test_recover_confirmed_missing(self):
+        """Count only the pending deletion when all other identities match."""
+        row = {"id": 1, "tags": []}
+        expected = {"weewx": {key(1): row, key(2): {"id": 2}}}
+        with (
+            patch(
+                "ghcr_retention_executor.package_versions",
+                return_value={key(2): {"id": 2}},
+            ),
+            patch("ghcr_retention_executor.verify_all") as sweep,
+            patch("ghcr_retention_executor.journal") as log,
+        ):
+            recover(
+                expected, {}, ("weewx", key(1), row), 10, None, RuntimeError("failed")
+            )
+        self.assertNotIn(key(1), expected["weewx"])
+        sweep.assert_called_once_with(expected, {}, "interrupted-run")
+        self.assertEqual(log.call_args.args[1], "recovery-verified")
+        self.assertEqual(log.call_args.kwargs["deleted"], 11)
+
+    def test_recover_unchanged(self):
+        """Do not count or replay a deletion when the attempted object remains."""
+        row = {"id": 1, "tags": []}
+        expected = {"weewx": {key(1): row}}
+        with (
+            patch(
+                "ghcr_retention_executor.package_versions",
+                return_value=expected["weewx"].copy(),
+            ),
+            patch("ghcr_retention_executor.verify_all") as sweep,
+            patch("ghcr_retention_executor.journal") as log,
+            patch("ghcr_retention_executor.delete_version") as delete,
+        ):
+            recover(
+                expected, {}, ("weewx", key(1), row), 10, None, RuntimeError("failed")
+            )
+        self.assertIn(key(1), expected["weewx"])
+        sweep.assert_called_once()
+        delete.assert_not_called()
+        self.assertEqual(log.call_args.kwargs["deleted"], 10)
+
+    def test_recover_unexpected_drift(self):
+        """Never accept unrelated disappearance during failure reconciliation."""
+        row = {"id": 1, "tags": []}
+        expected = {"weewx": {key(1): row, key(2): {"id": 2}}}
+        with (
+            patch("ghcr_retention_executor.package_versions", return_value={}),
+            patch("ghcr_retention_executor.verify_all") as sweep,
+            patch("ghcr_retention_executor.journal") as log,
+        ):
+            recover(
+                expected, {}, ("weewx", key(1), row), 10, None, RuntimeError("failed")
+            )
+        sweep.assert_not_called()
+        self.assertEqual(log.call_args.args[1], "recovery-blocked")
+        self.assertEqual(len(expected["weewx"]), 2)
+
+    def test_recover_waits_for_rate_limit(self):
+        """Honor a bounded retry delay for recovery reads, not writes."""
+        result = subprocess.CompletedProcess(
+            [], 1, stdout="Retry-After: 90\n", stderr="HTTP 429"
+        )
+        with (
+            patch("ghcr_retention_executor.time.sleep") as sleep,
+            patch("ghcr_retention_executor.verify_all") as sweep,
+            patch("ghcr_retention_executor.journal"),
+        ):
+            recover({}, {}, None, 10, None, ApiError("DELETE", result))
+        sleep.assert_called_once_with(90)
+        sweep.assert_called_once()
 
     def test_invalid_target(self):
         """Limit deletion targets to known package names and integer IDs."""

@@ -25,6 +25,8 @@ from ghcr_retention_registry import Registry, package_versions, pull_requests
 
 LIMITS = {"pilot": 25, "routine": 100, "bulk": 2000}
 VERIFY_WORKERS = 4
+DELETE_INTERVAL = 2.0
+RECOVERY_WAIT = 60
 
 
 def parse_maximum(value):
@@ -37,21 +39,64 @@ def parse_maximum(value):
     return maximum
 
 
+class ApiError(RuntimeError):
+    """Expose only allowlisted API failure diagnostics."""
+
+    def __init__(self, method, result):
+        """Extract numeric status and rate headers without logging raw output."""
+        status = re.search(r"\bHTTP ([1-5][0-9]{2})\b", result.stderr)
+        headers = {}
+        for name in ("retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"):
+            match = re.search(
+                rf"^{name}:\s*([0-9]+)\s*$",
+                result.stdout,
+                re.IGNORECASE | re.MULTILINE,
+            )
+            if match:
+                headers[name] = int(match.group(1))
+        self.status = int(status.group(1)) if status else None
+        self.retry_after = headers.get("retry-after")
+        self.rate_reset = headers.get("x-ratelimit-reset")
+        self.remaining = headers.get("x-ratelimit-remaining")
+        self.rate_limited = (
+            self.status == 429
+            or self.remaining == 0
+            or self.retry_after is not None
+            or "secondary rate limit" in result.stderr.lower()
+            or "rate limit exceeded" in result.stderr.lower()
+        )
+        details = [f"exit {result.returncode}"]
+        if self.status is not None:
+            details.append(f"HTTP {self.status}")
+        if self.rate_limited:
+            details.append("rate limit indicated")
+        details.extend(f"{name}={value}" for name, value in sorted(headers.items()))
+        super().__init__(f"GitHub API {method} failed: " + "; ".join(details))
+
+
 def command(*args):
     """Run the authenticated CLI without a shell or printing credentials."""
     executable = shutil.which("gh")
     if not executable:
         raise RuntimeError("GitHub CLI unavailable")
-    result = subprocess.run(  # nosec B603
-        [executable, "api", "--hostname", "github.com", *args],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    method = args[1] if len(args) >= 2 and args[0] == "--method" else "GET"
+    try:
+        result = subprocess.run(  # nosec B603
+            [executable, "api", "--hostname", "github.com", "--include", *args],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"GitHub API {method} timed out; outcome unknown") from None
     if result.returncode:
-        raise RuntimeError(f"GitHub API operation failed: exit {result.returncode}")
-    return result.stdout
+        raise ApiError(method, result)
+    # gh --include prefixes the body with HTTP headers. Never log them.
+    response = result.stdout.replace("\r\n", "\n")
+    if not response.startswith("HTTP/") or "\n\n" not in response:
+        raise RuntimeError(f"GitHub API {method}: missing response headers")
+    return response.split("\n\n", 1)[1]
 
 
 def guard():
@@ -226,6 +271,54 @@ def delete_version(package, version_id):
     )
 
 
+def recover(expected, registries, pending, deleted, stream, error):
+    """Reconcile only the attempted identity and verify all expected survivors."""
+    journal(stream, "interrupted", deleted=deleted, error=str(error))
+    if isinstance(error, ApiError) and error.rate_limited:
+        delay = max(RECOVERY_WAIT, error.retry_after or 0)
+        if error.remaining == 0 and error.rate_reset is not None:
+            delay = max(delay, error.rate_reset - int(time.time()) + 1)
+        # Do not send more API requests before a known reset. If the required
+        # delay exceeds the bounded recovery window, defer to a new audit.
+        if delay > 600:
+            journal(stream, "recovery-deferred", wait_seconds=delay, deleted=deleted)
+            return
+        print(f"Rate limit indicated; recovery reads after {delay}s", flush=True)
+        time.sleep(delay)
+    try:
+        if pending is not None:
+            package, key, row = pending
+            live = package_versions(package)
+            unchanged = expected[package]
+            removed = {item: value for item, value in unchanged.items() if item != key}
+            if live == removed:
+                del unchanged[key]
+                deleted += 1
+                journal(
+                    stream,
+                    "reconciled-deleted",
+                    package=package,
+                    digest=key,
+                    id=row["id"],
+                )
+            elif live == unchanged:
+                journal(
+                    stream,
+                    "reconciled-present",
+                    package=package,
+                    digest=key,
+                    id=row["id"],
+                )
+            else:
+                raise RuntimeError("Unexpected inventory drift during reconciliation")
+        verify_all(expected, registries, "interrupted-run")
+        journal(stream, "recovery-verified", deleted=deleted)
+        print(f"Recovery verification passed; confirmed deleted: {deleted}", flush=True)
+    except Exception as exc:
+        journal(stream, "recovery-blocked", deleted=deleted, error=str(exc))
+        print(f"Recovery verification blocked: {exc}", flush=True)
+
+
 def execute(settings, mode, maximum, stream, cache=None):
     """Audit fresh state, plan safely, delete bounded batches and verify."""
     if mode not in {*LIMITS, "dry-run"}:
@@ -241,6 +334,8 @@ def execute(settings, mode, maximum, stream, cache=None):
     plans = {}
     evidence = {}
     deleted = 0
+    pending = None
+    mutation_started = False
     registries = {package: Registry(package, cache=cache) for package in PACKAGES}
     try:
         for package, versions in initial.items():
@@ -314,12 +409,17 @@ def execute(settings, mode, maximum, stream, cache=None):
                     journal(
                         stream, "attempt", package=package, digest=key, id=row["id"]
                     )
+                    pending = (package, key, row)
+                    mutation_started = True
                     delete_version(package, row["id"])
+                    del expected[key]
+                    deleted += 1
+                    pending = None
                     journal(
                         stream, "deleted", package=package, digest=key, id=row["id"]
                     )
-                    del expected[key]
-                    deleted += 1
+                    # Pace successful mutations; never automatically retry DELETE.
+                    time.sleep(DELETE_INTERVAL)
                     print(
                         f"{package}: deleted {deleted}/{maximum} (ID {row['id']})",
                         flush=True,
@@ -355,6 +455,10 @@ def execute(settings, mode, maximum, stream, cache=None):
         verify_all(initial, registries, "final")
         journal(stream, "complete", deleted=deleted)
         return deleted
+    except Exception as exc:
+        if mutation_started:
+            recover(initial, registries, pending, deleted, stream, exc)
+        raise
     finally:
         for registry in registries.values():
             registry.close()
