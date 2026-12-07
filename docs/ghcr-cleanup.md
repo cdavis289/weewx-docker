@@ -46,6 +46,17 @@ Large runs may stop at a rate budget or workflow timeout. Inspect the
 journal and generate a fresh plan on the next run. Do not replay an old
 deletion list. Never enable automatic deletion before live pilot review.
 
+Successful deletes are paced with a two-second pause. API errors report only
+sanitized status and numeric rate-limit fields. A failed write is never
+retried automatically. If a mutation was attempted, recovery compares the
+current package inventory against the expected state and the state with only
+the pending target removed. It records a confirmed removal or confirmed
+presence, rejects unrelated drift, and attempts a full live survivor sweep.
+Rate-limited recovery reads wait at least 60 seconds or the indicated reset
+or retry delay, up to ten minutes; longer delays defer recovery. Recovery
+verification does not change a failed run into a successful one. Review the
+journal and perform a fresh read-only audit and rescan before resuming.
+
 Registry metadata verification is not a full image pull or cryptographic
 signature verification. Preserve the explicit deployment pins, and run
 the existing independent container rescan after the pilot.
