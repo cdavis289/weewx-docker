@@ -128,6 +128,36 @@ class CandidateTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder["driver_version"](self.modules)
 
+    def test_variant_selection(self):
+        """Allow both new layouts without weakening legacy validation."""
+        modules = {name: b"# fixture\n" for name in builder["FULL_MODULES"]}
+        modules["rtldavis.py"] = self.modules["rtldavis.py"]
+        modules["rtldavis_variant.py"] = b'DRIVER_VARIANT = "diagnostics"\n'
+        select = builder["select_variant"]
+        standard = select(modules, "standard")
+        self.assertEqual(set(standard), builder["STANDARD_MODULES"])
+        self.assertEqual(
+            standard["rtldavis_variant.py"], b"DRIVER_VARIANT = 'standard'\n"
+        )
+        self.assertEqual(set(select(modules, "diagnostics")), builder["FULL_MODULES"])
+        with self.assertRaisesRegex(ValueError, "variant-aware"):
+            select(self.modules, "standard")
+        context = self.root / "standard-context"
+        context.mkdir()
+        manifest = builder["prepare_context"](
+            context, modules, self.commit, "commit", BASE, "standard"
+        )
+        self.assertEqual(manifest["driver_variant"], "standard")
+        self.assertEqual(set(manifest["modules"]), builder["STANDARD_MODULES"])
+        self.assertEqual(
+            manifest["modules"]["rtldavis_variant.py"]["source_sha256"],
+            hashlib.sha256(modules["rtldavis_variant.py"]).hexdigest(),
+        )
+        self.assertEqual(
+            (context / "modules/rtldavis_variant.py").read_bytes(),
+            standard["rtldavis_variant.py"],
+        )
+
     def test_base(self):
         """Accept only the digest-pinned testing repository."""
         builder["validate_base"](BASE)

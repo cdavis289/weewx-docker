@@ -135,7 +135,18 @@ installed = {
     if path.name != "rtldavis_test_schema.py"
 }
 
-assert len(expected) == 8, expected
+legacy = {
+    "rtldavis.py", "rtldavis_receiver.py", "rtldavis_dsp.py",
+    "rtldavis_diagnostic_storage.py", "rtldavis_frame_diagnostics.py",
+    "rtldavis_gust_diagnostics.py", "rtldavis_receiver_diagnostics.py",
+    "rtldavis_wind_validation.py",
+}
+standard = {
+    "rtldavis.py", "rtldavis_receiver.py", "rtldavis_dsp.py",
+    "rtldavis_driver_support.py", "rtldavis_variant.py",
+}
+full = legacy | standard | {"rtldavis_diagnostic_controller.py"}
+assert expected in (legacy, standard, full), expected
 assert installed == expected, {
     "missing": sorted(expected - installed),
     "unexpected": sorted(installed - expected),
@@ -149,7 +160,20 @@ for name in sorted(expected):
 importlib.import_module("user.rtldavis_test_schema")
 print("PASS: Imported user.rtldavis_test_schema")
 
-print("All eight driver modules and testing schema verified.")
+from user import rtldavis
+from user import rtldavis_receiver
+from configobj import ConfigObj
+
+variant = getattr(rtldavis, "DRIVER_VARIANT", "diagnostics")
+assert variant == ("standard" if expected == standard else "diagnostics")
+rtldavis_receiver.Radio.start = lambda self: None
+config = ConfigObj("/data/weewx.conf", file_error=True)
+station = rtldavis.RtldavisDriver(None, config)
+assert station._radio.receiver.receiver_diagnostics is None or variant == "diagnostics"
+if variant == "standard":
+    assert "user.rtldavis_diagnostic_controller" not in sys.modules
+    assert not station._radio.receiver.detailed_diagnostics
+print(f"All {len(expected)} driver modules and testing schema verified: {variant}")
 PY
 
 echo

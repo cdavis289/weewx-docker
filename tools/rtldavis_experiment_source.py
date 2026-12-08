@@ -16,6 +16,14 @@ MODULES = (
     "rtldavis_receiver_diagnostics.py",
     "rtldavis_wind_validation.py",
 )
+STANDARD_MODULES = {
+    "rtldavis.py",
+    "rtldavis_receiver.py",
+    "rtldavis_dsp.py",
+    "rtldavis_driver_support.py",
+    "rtldavis_variant.py",
+}
+FULL_MODULES = set(MODULES) | STANDARD_MODULES | {"rtldavis_diagnostic_controller.py"}
 RECEIVER_KEYS = {"device", "driver", "transceiver_frequency", "iss_channel"}
 
 
@@ -50,14 +58,38 @@ def driver_version(source):
 
 
 def collect_source(data_dir):
-    """Hash the eight expected installed modules, not the running process."""
+    """Hash the exact supported installed layout, not the running process."""
+    root = Path(data_dir).resolve(strict=True)
+    directory = root / "bin/user"
+    names = {path.name for path in directory.glob("rtldavis*.py")}
+    names.discard("rtldavis_test_schema.py")
+    layouts = (set(MODULES), STANDARD_MODULES, FULL_MODULES)
+    if names not in layouts:
+        if any(names < layout for layout in layouts):
+            raise FileNotFoundError(f"Incomplete driver module set: {sorted(names)}")
+        raise ValueError(f"Unexpected installed driver module set: {sorted(names)}")
     hashes = {}
     version = None
-    for name in MODULES:
+    for name in sorted(names):
         source = read_regular(data_dir, Path("bin/user") / name)
         hashes[name] = hashlib.sha256(source).hexdigest()
         if name == "rtldavis.py":
             version = driver_version(source)
+    if "rtldavis_variant.py" in names:
+        marker = read_regular(data_dir, Path("bin/user/rtldavis_variant.py"))
+        tree = ast.parse(marker)
+        values = [
+            ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "DRIVER_VARIANT"
+                for target in node.targets
+            )
+        ]
+        expected = "standard" if names == STANDARD_MODULES else "diagnostics"
+        if values != [expected]:
+            raise ValueError("Installed driver variant disagrees with module set")
     return {"installed_driver_version": version, "installed_module_sha256": hashes}
 
 

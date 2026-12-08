@@ -8,6 +8,7 @@ USER root
 
 ARG DRIVER_COMMIT
 ARG DRIVER_VERSION
+ARG DRIVER_VARIANT=diagnostics
 ARG SOURCE_MODE
 ARG SOURCE_MANIFEST_SHA256
 
@@ -16,10 +17,12 @@ LABEL io.github.rtldavis.repository="cdavis289/weewx-rtldavis-py" \
       io.github.rtldavis.version="v${DRIVER_VERSION}" \
       io.github.rtldavis.revision="${DRIVER_COMMIT}" \
       io.github.rtldavis.image.variant="testing-candidate" \
+      io.github.rtldavis.driver.variant="${DRIVER_VARIANT}" \
       io.github.rtldavis.source.mode="${SOURCE_MODE}" \
       io.github.rtldavis.source.manifest.sha256="${SOURCE_MANIFEST_SHA256}" \
       org.opencontainers.image.title="WeeWX RTL-Davis testing candidate"
 
+COPY --chmod=755 start-testing.sh /usr/local/bin/start-weewx-rtldavis-test
 COPY modules/ /tmp/rtldavis-candidate/
 COPY SHA256SUMS /tmp/rtldavis-candidate/SHA256SUMS
 COPY source-manifest.json /opt/weewx-testing/candidate-source-manifest.json
@@ -32,6 +35,9 @@ RUN set -eu; \
     cp rtldavis*.py /opt/weewx-extensions/weewx-rtldavis/; \
     cd /opt/weewx-extensions/weewx-rtldavis; \
     sha256sum -c /tmp/rtldavis-candidate/SHA256SUMS; \
-    rm -rf /tmp/rtldavis-candidate
+    rm -rf /tmp/rtldavis-candidate; \
+    if [ "$DRIVER_VARIANT" = standard ]; then \
+      sed -i -E 's/^(    (frame_diagnostics_enabled|receiver_diagnostics_enabled|wind_validation_enabled|gust_diagnostics_enabled) = )True$/\1False/' /opt/weewx-testing/weewx.conf.example; \
+    fi
 
 USER weewx
