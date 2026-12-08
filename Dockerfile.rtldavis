@@ -18,11 +18,13 @@ ARG RTL_DAVIS_REF=v0.23.0
 ARG RTL_DAVIS_RELEASE=v0.23.0-prod.2
 ARG RTL_DAVIS_REPOSITORY=cdavis289/weewx-rtldavis-py
 ARG RTL_DAVIS_COMMIT=8551558dfdd5420c3d3fc41c54a0ea66b4926b7a
+ARG RTL_DAVIS_VARIANT=diagnostics
 
 LABEL io.github.rtldavis.repository="${RTL_DAVIS_REPOSITORY}" \
       io.github.rtldavis.release="${RTL_DAVIS_RELEASE}" \
       io.github.rtldavis.version="${RTL_DAVIS_REF}" \
-      io.github.rtldavis.revision="${RTL_DAVIS_COMMIT}"
+      io.github.rtldavis.revision="${RTL_DAVIS_COMMIT}" \
+      io.github.rtldavis.driver.variant="${RTL_DAVIS_VARIANT}"
 # The base image sets PIP_TARGET=/data/lib/python/site-packages.
 # Installing there would be hidden by WeeWX's /data runtime bind mount.
 RUN env -u PIP_TARGET /opt/venv/bin/python -m pip install --no-cache-dir 'numpy>=2,<3'
@@ -56,6 +58,21 @@ COPY test-assets/rtldavis/rtldavis.py \
      test-assets/rtldavis/rtldavis_wind_validation.py \
      /opt/weewx-extensions/weewx-rtldavis/
 
+# Standard selection is opt-in and requires a variant-aware release.
+# Keep the full vendored source for checksum validation and default builds.
+RUN set -eu; \
+    case "$RTL_DAVIS_VARIANT" in \
+      diagnostics) ;; \
+      standard) \
+        cd /opt/weewx-extensions/weewx-rtldavis; \
+        test -f rtldavis_variant.py && test -f rtldavis_driver_support.py; \
+        for name in diagnostic_controller diagnostic_storage frame_diagnostics gust_diagnostics receiver_diagnostics phase_c_diagnostics wind_validation; do \
+          rm -f "rtldavis_${name}.py"; \
+        done; \
+        printf "%s\\n" "DRIVER_VARIANT = 'standard'" > rtldavis_variant.py ;; \
+      *) echo "Unsupported RTL_DAVIS_VARIANT" >&2; exit 1 ;; \
+    esac
+
 # Minimal receiver testing image.
 # Inherit the exact same runtime and driver as production.
 FROM receiver-base AS testing
@@ -70,6 +87,10 @@ COPY test-assets/rtldavis-testing/weewx.conf.example \
      /opt/weewx-testing/
 
 COPY --chmod=755 src/start-weewx-rtldavis-test.sh /usr/local/bin/start-weewx-rtldavis-test
+
+RUN if grep -Eq "^DRIVER_VARIANT = ['\"]standard['\"]$" /opt/weewx-extensions/weewx-rtldavis/rtldavis_variant.py 2>/dev/null; then \
+      sed -i -E 's/^(    (frame_diagnostics_enabled|receiver_diagnostics_enabled|wind_validation_enabled|gust_diagnostics_enabled) = )True$/\1False/' /opt/weewx-testing/weewx.conf.example; \
+    fi
 
 USER weewx
 
@@ -268,6 +289,14 @@ cp /opt/weewx-extensions/weewx-rtldavis/rtldavis*.py /data/bin/user/
 if [ -f /opt/weewx-extensions/weewx-rtldavis/rtldavis_receiver_diagnostics.py ] \
   && [ ! -e /opt/weewx-extensions/weewx-rtldavis/rtldavis_phase_c_diagnostics.py ]; then
   rm -f /data/bin/user/rtldavis_phase_c_diagnostics.py
+fi
+
+# Remove only explicitly known research modules for the standard variant.
+if [ -f /opt/weewx-extensions/weewx-rtldavis/rtldavis_variant.py ] \
+  && grep -Eq "^DRIVER_VARIANT = ['\"]standard['\"]$" /opt/weewx-extensions/weewx-rtldavis/rtldavis_variant.py; then
+  for name in diagnostic_controller diagnostic_storage frame_diagnostics gust_diagnostics receiver_diagnostics phase_c_diagnostics wind_validation; do
+    rm -f "/data/bin/user/rtldavis_${name}.py"
+  done
 fi
 
 if [ ! -f /data/bin/user/MQTTSubscribe.py ]; then

@@ -220,6 +220,26 @@ class UpdaterTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_variant_release_layout(self):
+        """Require a complete asset set and exact source module inventory."""
+        tag = "v0.23.0-prod.3"
+        legacy = set(updater["modules_for_release"](tag))
+        full = legacy | updater["VARIANT_MODULES"]
+        metadata = release(tag)
+        metadata["assets"] = [
+            {"name": f"weewx-rtldavis-0.23.0{suffix}.zip"}
+            for suffix in ("", "-standard", "-diagnostics")
+        ]
+        select = updater["release_modules"]
+        self.assertEqual(set(select(tag, "0.23.0", metadata, full)), full)
+        with self.assertRaisesRegex(SystemExit, "Unexpected driver module set"):
+            select(tag, "0.23.0", metadata, legacy)
+        with self.assertRaisesRegex(SystemExit, "Unexpected driver module set"):
+            select(tag, "0.23.0", release(tag), full)
+        metadata["assets"].pop()
+        with self.assertRaisesRegex(SystemExit, "Incomplete variant release"):
+            select(tag, "0.23.0", metadata, full)
+
     def test_module_transition_only_changes_one_module(self):
         """Verify that only the diagnostic module is replaced."""
         old = set(updater["modules_for_release"]("v0.23.0-prod.1"))

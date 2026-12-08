@@ -23,6 +23,13 @@ MODULES = {
 }
 
 
+VARIANT_MODULES = {
+    "rtldavis_diagnostic_controller.py",
+    "rtldavis_driver_support.py",
+    "rtldavis_variant.py",
+}
+
+
 def modules_for_release(tag):
     """Return the exact approved module set for a release."""
     match = re.fullmatch(
@@ -56,11 +63,18 @@ def main():
     )
     parser.add_argument("--dockerfile")
     parser.add_argument("--imports", action="store_true")
+    parser.add_argument(
+        "--variant", choices=("diagnostics", "standard"), default="diagnostics"
+    )
     args = parser.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text())
     root = Path(args.directory).resolve()
     expected_modules = modules_for_release(manifest["release"])
+    if manifest.get("driver_variant") == "diagnostics":
+        expected_modules |= VARIANT_MODULES
+    elif "driver_variant" in manifest:
+        raise SystemExit("Unsupported vendored driver variant")
 
     if not (manifest["repository"] == "cdavis289/weewx-rtldavis-py"):
         raise SystemExit(
@@ -72,6 +86,17 @@ def main():
         )
     if not (set(manifest["modules"]) == expected_modules):
         raise SystemExit("Validation failed: unexpected manifest module set")
+
+    if args.variant == "standard":
+        if not VARIANT_MODULES <= expected_modules:
+            raise SystemExit("Standard requires variant-aware release")
+        expected_modules = {
+            "rtldavis.py",
+            "rtldavis_receiver.py",
+            "rtldavis_dsp.py",
+            "rtldavis_driver_support.py",
+            "rtldavis_variant.py",
+        }
 
     actual = {p.name for p in root.glob("rtldavis*.py")}
     if not (actual == expected_modules):
@@ -86,11 +111,28 @@ def main():
             raise SystemExit(
                 "Validation failed: re.fullmatch('[0-9a-f]{64}', hashes['source_sha256'])"
             )
-        if not (hashlib.sha256(content).hexdigest() == hashes["vendored_sha256"]):
+        expected_hash = hashes["vendored_sha256"]
+        if args.variant == "standard" and name == "rtldavis_variant.py":
+            expected_hash = hashlib.sha256(b"DRIVER_VARIANT = 'standard'\n").hexdigest()
+        if not (hashlib.sha256(content).hexdigest() == expected_hash):
             raise SystemExit(name)
 
         compile(content, name, "exec")
         print("Verified:", name)
+
+    if "rtldavis_variant.py" in expected_modules:
+        marker = ast.parse((root / "rtldavis_variant.py").read_bytes())
+        identities = [
+            ast.literal_eval(node.value)
+            for node in marker.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "DRIVER_VARIANT"
+                for target in node.targets
+            )
+        ]
+        if identities != [args.variant]:
+            raise SystemExit("Invalid vendored driver identity")
 
     driver = (root / "rtldavis.py").read_text()
     tree = ast.parse(driver)
