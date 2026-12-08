@@ -28,6 +28,12 @@ MODULES = (
     "rtldavis_wind_validation.py",
 )
 
+VARIANT_MODULES = {
+    "rtldavis_diagnostic_controller.py",
+    "rtldavis_driver_support.py",
+    "rtldavis_variant.py",
+}
+
 TAG_PATTERN = r"v([0-9]+\.[0-9]+\.[0-9]+)-prod\.([1-9][0-9]*)"
 
 
@@ -87,6 +93,21 @@ def modules_for_release(tag):
             for name in MODULES
         )
     return MODULES
+
+
+def release_modules(tag, version, release, actual):
+    """Require the exact full source layout advertised by the release assets."""
+    expected = set(modules_for_release(tag))
+    assets = {asset["name"] for asset in release.get("assets", [])}
+    standard = f"weewx-rtldavis-{version}-standard.zip"
+    diagnostics = f"weewx-rtldavis-{version}-diagnostics.zip"
+    if assets.intersection({standard, diagnostics}):
+        if not {standard, diagnostics, f"weewx-rtldavis-{version}.zip"} <= assets:
+            fail("Incomplete variant release assets")
+        expected |= VARIANT_MODULES
+    if actual != expected:
+        fail(f"Unexpected driver module set: {actual}")
+    return tuple(sorted(expected))
 
 
 def latest_release():
@@ -175,10 +196,26 @@ def main():
 
         source = Path(directory) / "bin/user"
 
-        expected_modules = modules_for_release(tag)
         actual = {p.name for p in source.glob("rtldavis*.py")}
-        if actual != set(expected_modules):
-            fail(f"Unexpected driver module set: {actual}")
+        expected_modules = release_modules(tag, version, release, actual)
+        if "rtldavis_variant.py" in expected_modules:
+            marker = ast.parse((source / "rtldavis_variant.py").read_bytes())
+            if ast.dump(marker) != ast.dump(
+                ast.parse('DRIVER_VARIANT = "diagnostics"')
+            ):
+                # Ignore a module docstring, but reject any other marker code.
+                if (
+                    not marker.body
+                    or not isinstance(marker.body[0], ast.Expr)
+                    or not isinstance(marker.body[0].value, ast.Constant)
+                    or not isinstance(marker.body[0].value.value, str)
+                ):
+                    fail("Unexpected source variant identity")
+                marker.body.pop(0)
+                if ast.dump(marker) != ast.dump(
+                    ast.parse('DRIVER_VARIANT = "diagnostics"')
+                ):
+                    fail("Unexpected source variant identity")
 
         for name in expected_modules:
             raw = (source / name).read_bytes()
@@ -246,6 +283,15 @@ def main():
         elif legacy_copy in docker or docker.count(production_copy) != 1:
             fail("Unexpected receiver diagnostic COPY declaration")
 
+    if VARIANT_MODULES <= set(expected_modules):
+        for name in sorted(VARIANT_MODULES):
+            copy = f"test-assets/rtldavis/{name}"
+            if copy not in docker:
+                anchor = "     /opt/weewx-extensions/weewx-rtldavis/\n"
+                docker = replace_once(docker, anchor, f"     {copy} \\\n" + anchor)
+            elif docker.count(copy) != 1:
+                fail("Unexpected variant module COPY declaration")
+
     changes[DOCKERFILE] = docker.encode("utf-8")
 
     manifest = {
@@ -259,6 +305,9 @@ def main():
         ],
         "modules": hashes,
     }
+
+    if VARIANT_MODULES <= set(expected_modules):
+        manifest["driver_variant"] = "diagnostics"
 
     changes[DESTINATION / "source-manifest.json"] = (
         json.dumps(manifest, indent=2, sort_keys=True) + "\n"

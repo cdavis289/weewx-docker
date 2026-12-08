@@ -148,3 +148,28 @@ production release or replacing the production receiver.
 
 Retain the previous working image, configuration and database
 backup for rollback.
+
+## Driver variants ##
+
+The default production and testing image remains diagnostic. The release
+updater vendors the full source from an approved immutable release tag and
+requires all three published ZIP names for variant-aware source. Existing
+legacy releases retain their eight-module layout. No driver pin changes
+are made by the variant integration itself.
+
+After a variant-aware release is vendored, build a standard image using
+the following command:
+
+```bash
+docker build -f Dockerfile.rtldavis \
+  --build-arg RTL_DAVIS_VARIANT=standard \
+  -t weewx-rtldavis:standard .
+```
+
+This is opt-in; the normal production build remains diagnostic. Standard
+removes research modules from the final runtime filesystem (the Docker build
+layers still contain the full vendored source) and rejects enabled research
+options. Disable them explicitly in existing station configurations
+before switching. Keep the database and capture directories unchanged. The
+standard driver supports basic RF health summaries, but not the complete
+research telemetry consumed by existing monitoring and comparison tools.

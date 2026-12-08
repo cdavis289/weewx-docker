@@ -4,6 +4,11 @@ set -Eeuo pipefail
 IMAGE="${1:?Usage: test-rtldavis-image.sh IMAGE}"
 
 ROOT="$(pwd)"
+VARIANT="$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "io.github.rtldavis.driver.variant"}}')"
+if [[ "$VARIANT" != standard && "$VARIANT" != diagnostics ]]; then
+  echo "Invalid or missing driver variant: $VARIANT" >&2
+  exit 1
+fi
 TEST_ROOT="$(mktemp -d)"
 TEST_DATA="${TEST_ROOT}/data"
 mkdir -m 0755 "${TEST_DATA}"
@@ -71,6 +76,7 @@ docker run --rm \
   "${IMAGE}" \
   /tmp/validate.py \
   --manifest /tmp/manifest.json \
+  --variant "$VARIANT" \
   --directory /opt/weewx-extensions/weewx-rtldavis
 
 echo "=== NON-ROOT RUNTIME ==="
@@ -124,7 +130,12 @@ grep -q "preserve_me" \
 echo "=== RETIRED MODULE CLEANUP ==="
 
 test ! -e "${TEST_DATA}/bin/user/rtldavis_phase_c_diagnostics.py"
-test -f "${TEST_DATA}/bin/user/rtldavis_receiver_diagnostics.py"
+if [[ "$VARIANT" == standard ]]; then
+  test ! -e "${TEST_DATA}/bin/user/rtldavis_receiver_diagnostics.py"
+  test -f "${TEST_DATA}/bin/user/rtldavis_variant.py"
+else
+  test -f "${TEST_DATA}/bin/user/rtldavis_receiver_diagnostics.py"
+fi
 
 grep -q "Custom extension must survive" \
   "${TEST_DATA}/bin/user/custom_extension.py"
@@ -463,6 +474,7 @@ docker run --rm \
   "${IMAGE}" \
   /tmp/validate.py \
   --manifest /tmp/manifest.json \
+  --variant "$VARIANT" \
   --directory /data/bin/user \
   --imports
 
