@@ -25,6 +25,15 @@ MODULES = {
     "rtldavis_wind_validation.py",
 }
 
+STANDARD_MODULES = {
+    "rtldavis.py",
+    "rtldavis_receiver.py",
+    "rtldavis_dsp.py",
+    "rtldavis_driver_support.py",
+    "rtldavis_variant.py",
+}
+FULL_MODULES = MODULES | STANDARD_MODULES | {"rtldavis_diagnostic_controller.py"}
+
 
 def output(command):
     """Return command output without invoking a shell."""
@@ -60,10 +69,9 @@ def resolve_commit(source, ref):
 
 def verify_names(names):
     """Reject missing, additional or obsolete driver modules."""
-    if names != MODULES:
+    if names not in (MODULES, FULL_MODULES):
         raise ValueError(
-            f"Unexpected module set: missing={sorted(MODULES - names)}, "
-            f"extra={sorted(names - MODULES)}"
+            f"Unexpected module set: {sorted(names)}"
         )
 
 
@@ -101,9 +109,27 @@ def working_modules(source):
     return modules
 
 
+def select_variant(modules, variant):
+    """Select an approved layout and generate the explicit package identity."""
+    verify_names(set(modules))
+    if variant not in {"standard", "diagnostics"}:
+        raise ValueError("Unknown driver variant")
+    if set(modules) == MODULES:
+        if variant == "standard":
+            raise ValueError("Standard requires a variant-aware driver revision")
+        return modules.copy()
+    names = STANDARD_MODULES if variant == "standard" else FULL_MODULES
+    selected = {name: modules[name] for name in names}
+    selected["rtldavis_variant.py"] = (
+        f"DRIVER_VARIANT = {variant!r}\n".encode()
+    )
+    return selected
+
+
 def driver_version(modules):
     """Check syntax and extract the literal driver version without importing."""
-    verify_names(set(modules))
+    if set(modules) != STANDARD_MODULES:
+        verify_names(set(modules))
     for name, data in modules.items():
         compile(data, name, "exec")
     tree = ast.parse(modules["rtldavis.py"])
@@ -125,8 +151,10 @@ def driver_version(modules):
     return versions[0]
 
 
-def prepare_context(context, modules, commit, mode, base):
+def prepare_context(context, modules, commit, mode, base, variant="diagnostics"):
     """Write the isolated Docker context and return its manifest."""
+    original = modules
+    modules = select_variant(modules, variant)
     version = driver_version(modules)
     manifest = {
         "repository": REPOSITORY,
@@ -134,9 +162,14 @@ def prepare_context(context, modules, commit, mode, base):
         "source_mode": mode,
         "driver_version": version,
         "base_image": base,
-        "customizations": [],
+        "driver_variant": variant,
+        "customizations": (
+            ["Generated explicit driver variant identity"]
+            if "rtldavis_variant.py" in original else []
+        ),
         "modules": {
-            name: {"sha256": sha256(data)} for name, data in sorted(modules.items())
+            name: {"sha256": sha256(data), "source_sha256": sha256(original[name])}
+            for name, data in sorted(modules.items())
         },
     }
     module_dir = context / "modules"
@@ -155,6 +188,9 @@ def prepare_context(context, modules, commit, mode, base):
         encoding="utf-8",
     )
     shutil.copyfile(ROOT / "Dockerfile.rtldavis-candidate", context / "Dockerfile")
+    shutil.copyfile(
+        ROOT / "src/start-weewx-rtldavis-test.sh", context / "start-testing.sh"
+    )
     return manifest
 
 
@@ -178,7 +214,7 @@ def inspect_base(base):
         raise ValueError("Base is not the expected non-root RTL-Davis testing image")
 
 
-def build(source, ref, working_tree, base):
+def build(source, ref, working_tree, base, variant="diagnostics"):
     """Build a local candidate and run the existing offline smoke suite."""
     validate_base(base)
     source = Path(git(source, "rev-parse", "--show-toplevel").decode().strip())
@@ -189,7 +225,7 @@ def build(source, ref, working_tree, base):
     )
     with tempfile.TemporaryDirectory(prefix="rtldavis-candidate-") as directory:
         context = Path(directory)
-        manifest = prepare_context(context, modules, commit, mode, base)
+        manifest = prepare_context(context, modules, commit, mode, base, variant)
         manifest_hash = sha256((context / "source-manifest.json").read_bytes())
         image = f"weewx-rtldavis-candidate:{commit[:12]}-{manifest_hash[:16]}"
         print(json.dumps(manifest, indent=2, sort_keys=True), flush=True)
@@ -207,6 +243,8 @@ def build(source, ref, working_tree, base):
                 f"DRIVER_COMMIT={commit}",
                 "--build-arg",
                 f"DRIVER_VERSION={manifest['driver_version']}",
+                "--build-arg",
+                f"DRIVER_VARIANT={variant}",
                 "--build-arg",
                 f"SOURCE_MODE={mode}",
                 "--build-arg",
@@ -228,9 +266,11 @@ def main():
     selection.add_argument("--ref", default="HEAD")
     selection.add_argument("--working-tree", action="store_true")
     parser.add_argument("--base", required=True)
+    parser.add_argument("--variant", choices=("standard", "diagnostics"),
+                        default="diagnostics")
     args = parser.parse_args()
     try:
-        build(args.source, args.ref, args.working_tree, args.base)
+        build(args.source, args.ref, args.working_tree, args.base, args.variant)
     except (ValueError, OSError, SyntaxError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Candidate build failed: {error}\n")
 

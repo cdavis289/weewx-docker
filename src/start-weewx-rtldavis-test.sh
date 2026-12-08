@@ -40,6 +40,15 @@ if [ -f /opt/weewx-extensions/weewx-rtldavis/rtldavis_receiver_diagnostics.py ] 
   rm -f /data/bin/user/rtldavis_phase_c_diagnostics.py
 fi
 
+# Remove only known superseded research modules when selecting standard.
+# Never remove the test schema, user extensions, captures or archives.
+if [ -f /opt/weewx-extensions/weewx-rtldavis/rtldavis_variant.py ] \
+  && grep -Eq "^DRIVER_VARIANT = ['\"]standard['\"]$" /opt/weewx-extensions/weewx-rtldavis/rtldavis_variant.py; then
+  for name in diagnostic_controller diagnostic_storage frame_diagnostics gust_diagnostics receiver_diagnostics phase_c_diagnostics wind_validation; do
+    rm -f "/data/bin/user/rtldavis_${name}.py"
+  done
+fi
+
 echo "Installing testing archive schema"
 
 cp /opt/weewx-testing/rtldavis_test_schema.py \

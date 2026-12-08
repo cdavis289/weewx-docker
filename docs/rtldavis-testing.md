@@ -1130,3 +1130,31 @@ subset. This conservative screen is not independent anemometer calibration;
 shared transmitter faults and archive timing differences can still affect
 agreement. Review raw anomalies and controlled-test evidence separately.
 No archive observations are changed or deleted.
+
+## Variant-aware local candidates
+
+The candidate builder accepts `--variant diagnostics` (default) or
+`--variant standard` for variant-aware driver revisions. Both use the same
+pinned testing base digest and driver commit. The standard candidate includes
+only five driver modules; diagnostic candidates include eleven. Older eight
+module revisions remain supported in diagnostic mode. The manifest records
+source and selected bytes, including the generated variant identity.
+
+Use separate fresh data directories for each variant. Standard candidate
+images disable research options in the bundled initial configuration only;
+existing configurations are never silently changed. Disable research options
+explicitly before starting a standard candidate with an existing configuration.
+Basic RF summaries remain available. The extended testing archive is retained
+for comparable archive storage; standard does not emit research fields.
+
+Example (replace BASE with the digest-pinned testing image):
+
+```bash
+python3 tools/build-rtldavis-candidate.py \\
+  --source ../weewx-rtldavis-py --ref 0e0627ab8b0af6a0b7313269838eb4a31112a1fb \\
+  --base "$BASE" --variant standard
+```
+
+Run again with `--variant diagnostics` for the matching research candidate.
+No running receiver is replaced by these build commands. Production release
+vendoring remains pinned and is handled separately.
