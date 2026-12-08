@@ -1131,7 +1131,7 @@ shared transmitter faults and archive timing differences can still affect
 agreement. Review raw anomalies and controlled-test evidence separately.
 No archive observations are changed or deleted.
 
-## Variant-aware local candidates
+## Variant-aware local candidates ##
 
 The candidate builder accepts `--variant diagnostics` (default) or
 `--variant standard` for variant-aware driver revisions. Both use the same
