@@ -65,7 +65,8 @@ RUN set -eu; \
       diagnostics) ;; \
       standard) \
         cd /opt/weewx-extensions/weewx-rtldavis; \
-        test -f rtldavis_variant.py && test -f rtldavis_driver_support.py; \
+        test -f rtldavis_variant.py; \
+        test -f rtldavis_driver_support.py; \
         for name in diagnostic_controller diagnostic_storage frame_diagnostics gust_diagnostics receiver_diagnostics phase_c_diagnostics wind_validation; do \
           rm -f "rtldavis_${name}.py"; \
         done; \

@@ -160,7 +160,7 @@ are made by the variant integration itself.
 After a variant-aware release is vendored, build a standard image using
 `docker build -f Dockerfile.rtldavis --build-arg RTL_DAVIS_VARIANT=standard -t weewx-rtldavis:standard .`.
 This is opt-in; the normal production build remains diagnostic. Standard
-excludes the research modules from the installed runtime and rejects enabled
+removes the research modules from the final runtime filesystem (the Docker build layers still contain the full vendored source) and rejects enabled
 research options. Disable them explicitly in existing station configurations
 before switching. Keep the database and capture directories unchanged. The
 standard driver supports basic RF health summaries, but not the complete
