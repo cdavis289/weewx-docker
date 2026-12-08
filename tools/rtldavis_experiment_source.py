@@ -17,8 +17,11 @@ MODULES = (
     "rtldavis_wind_validation.py",
 )
 STANDARD_MODULES = {
-    "rtldavis.py", "rtldavis_receiver.py", "rtldavis_dsp.py",
-    "rtldavis_driver_support.py", "rtldavis_variant.py",
+    "rtldavis.py",
+    "rtldavis_receiver.py",
+    "rtldavis_dsp.py",
+    "rtldavis_driver_support.py",
+    "rtldavis_variant.py",
 }
 FULL_MODULES = set(MODULES) | STANDARD_MODULES | {"rtldavis_diagnostic_controller.py"}
 RECEIVER_KEYS = {"device", "driver", "transceiver_frequency", "iss_channel"}
@@ -60,7 +63,10 @@ def collect_source(data_dir):
     directory = root / "bin/user"
     names = {path.name for path in directory.glob("rtldavis*.py")}
     names.discard("rtldavis_test_schema.py")
-    if names not in (set(MODULES), STANDARD_MODULES, FULL_MODULES):
+    layouts = (set(MODULES), STANDARD_MODULES, FULL_MODULES)
+    if names not in layouts:
+        if any(names < layout for layout in layouts):
+            raise FileNotFoundError(f"Incomplete driver module set: {sorted(names)}")
         raise ValueError(f"Unexpected installed driver module set: {sorted(names)}")
     hashes = {}
     version = None
@@ -76,8 +82,10 @@ def collect_source(data_dir):
             ast.literal_eval(node.value)
             for node in tree.body
             if isinstance(node, ast.Assign)
-            and any(isinstance(target, ast.Name) and target.id == "DRIVER_VARIANT"
-                    for target in node.targets)
+            and any(
+                isinstance(target, ast.Name) and target.id == "DRIVER_VARIANT"
+                for target in node.targets
+            )
         ]
         expected = "standard" if names == STANDARD_MODULES else "diagnostics"
         if values != [expected]:

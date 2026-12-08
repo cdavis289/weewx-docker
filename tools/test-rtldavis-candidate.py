@@ -136,7 +136,9 @@ class CandidateTests(unittest.TestCase):
         select = builder["select_variant"]
         standard = select(modules, "standard")
         self.assertEqual(set(standard), builder["STANDARD_MODULES"])
-        self.assertEqual(standard["rtldavis_variant.py"], b"DRIVER_VARIANT = 'standard'\n")
+        self.assertEqual(
+            standard["rtldavis_variant.py"], b"DRIVER_VARIANT = 'standard'\n"
+        )
         self.assertEqual(set(select(modules, "diagnostics")), builder["FULL_MODULES"])
         with self.assertRaisesRegex(ValueError, "variant-aware"):
             select(self.modules, "standard")

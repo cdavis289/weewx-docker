@@ -70,9 +70,7 @@ def resolve_commit(source, ref):
 def verify_names(names):
     """Reject missing, additional or obsolete driver modules."""
     if names not in (MODULES, FULL_MODULES):
-        raise ValueError(
-            f"Unexpected module set: {sorted(names)}"
-        )
+        raise ValueError(f"Unexpected module set: {sorted(names)}")
 
 
 def committed_modules(source, commit):
@@ -120,9 +118,7 @@ def select_variant(modules, variant):
         return modules.copy()
     names = STANDARD_MODULES if variant == "standard" else FULL_MODULES
     selected = {name: modules[name] for name in names}
-    selected["rtldavis_variant.py"] = (
-        f"DRIVER_VARIANT = {variant!r}\n".encode()
-    )
+    selected["rtldavis_variant.py"] = f"DRIVER_VARIANT = {variant!r}\n".encode()
     return selected
 
 
@@ -165,7 +161,8 @@ def prepare_context(context, modules, commit, mode, base, variant="diagnostics")
         "driver_variant": variant,
         "customizations": (
             ["Generated explicit driver variant identity"]
-            if "rtldavis_variant.py" in original else []
+            if "rtldavis_variant.py" in original
+            else []
         ),
         "modules": {
             name: {"sha256": sha256(data), "source_sha256": sha256(original[name])}
@@ -266,8 +263,9 @@ def main():
     selection.add_argument("--ref", default="HEAD")
     selection.add_argument("--working-tree", action="store_true")
     parser.add_argument("--base", required=True)
-    parser.add_argument("--variant", choices=("standard", "diagnostics"),
-                        default="diagnostics")
+    parser.add_argument(
+        "--variant", choices=("standard", "diagnostics"), default="diagnostics"
+    )
     args = parser.parse_args()
     try:
         build(args.source, args.ref, args.working_tree, args.base, args.variant)
