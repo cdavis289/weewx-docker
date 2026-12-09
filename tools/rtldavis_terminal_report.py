@@ -106,9 +106,7 @@ def wind_report(report, color, labels):
             continue
         fields = result.get("fields", {})
         raw_count = result.get("all_pairs", {}).get("raw", {}).get("count")
-        if raw_count == 0 and not any(
-            field.get("count") for field in fields.values()
-        ):
+        if raw_count == 0 and not any(field.get("count") for field in fields.values()):
             print("No wind validation observations in this window.")
             continue
         wind_errors(result, "unique_qualified_iss_reports", color)
