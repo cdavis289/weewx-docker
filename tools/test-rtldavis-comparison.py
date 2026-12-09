@@ -1,9 +1,11 @@
 """Offline regression tests for archive comparison."""
 
 # Standard Python Libraries
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 import csv
 import hashlib
+import io
+import json
 from pathlib import Path
 import runpy
 import sqlite3
@@ -178,6 +180,29 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(results[0]["matched_count"], "1")
         with self.assertRaises(FileExistsError):
             tool["write_csv"](path, report)
+
+    def test_terminal_formats(self):
+        """Keep all output modes read-only and distinguish zero from missing."""
+        rows = [(300, 1, 5, 99, 50, 1, 0, 0)]
+        self.archive(self.baseline, rows)
+        self.archive(self.candidate, rows)
+        report = tool["compare"](self.baseline, self.candidate, 0, 300, 5)
+        before = json.dumps(report, sort_keys=True)
+        for mode in ("table", "detailed", "legacy"):
+            with self.subTest(mode=mode):
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    tool["print_report"](report, mode)
+                output = stream.getvalue()
+                if mode == "legacy":
+                    self.assertIn("=== RTL-Davis archive comparison ===", output)
+                else:
+                    self.assertIn("ARCHIVE COVERAGE", output)
+                    self.assertIn("N/A", output)
+                    self.assertNotIn("\\x1b", output)
+                if mode == "detailed":
+                    self.assertIn("DETAIL: OBSERVATIONS", output)
+                self.assertEqual(json.dumps(report, sort_keys=True), before)
 
     def test_same_archive(self):
         """Reject comparisons against the same database."""

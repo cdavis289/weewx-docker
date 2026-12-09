@@ -321,7 +321,7 @@ def fmt(value):
     return "n/a" if value is None else f"{value:.4f}"
 
 
-def print_report(report):
+def print_legacy_report(report):
     """Print a concise console summary."""
     print("=== RTL-Davis archive comparison ===")
     for key, value in report["window"].items():
@@ -376,6 +376,17 @@ def print_report(report):
             metadata = {key: value for key, value in log.items() if key != "groups"}
             print(f"  log_metadata: {json.dumps(metadata)}")
             print(f"  retained_captures: {json.dumps(result['captures'])}")
+
+
+def print_report(report, output_format="table"):
+    """Select a console presentation without changing exported data."""
+    if output_format == "legacy":
+        print_legacy_report(report)
+        return
+    # Third-Party Libraries
+    from rtldavis_terminal_report import print_table_report
+
+    print_table_report(report, detailed=output_format == "detailed")
 
 
 def add_rf_report(
@@ -456,6 +467,10 @@ def main():
     parser.add_argument("--interval", type=int, default=5)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--csv", type=Path)
+    parser.add_argument(
+        "--format", choices=("table", "detailed", "legacy"), default="table",
+        help="Console output style (default: table; exports unchanged)",
+    )
     parser.add_argument("--wind-validation", action="store_true")
     parser.add_argument("--min-history-span", type=float, default=590)
     parser.add_argument("--max-iss-age", type=float, default=120)
@@ -500,7 +515,7 @@ def main():
                 args.baseline_data_dir,
                 args.candidate_data_dir,
             )
-        print_report(report)
+        print_report(report, args.format)
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
                 json.dump(report, stream, indent=2, allow_nan=False)
