@@ -204,6 +204,26 @@ class ComparisonTests(unittest.TestCase):
                     self.assertIn("DETAIL: OBSERVATIONS", output)
                 self.assertEqual(json.dumps(report, sort_keys=True), before)
 
+    def test_terminal_display_options(self):
+        """Display a named timezone and labels without mutating exports."""
+        rows = [(300, 1, 5, 99, 50, 1, 0, 0)]
+        self.archive(self.baseline, rows)
+        self.archive(self.candidate, rows)
+        report = tool["compare"](self.baseline, self.candidate, 0, 300, 5)
+        before = json.dumps(report, sort_keys=True)
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            tool["print_report"](
+                report, "table", "America/Los_Angeles", ("Production", "Test")
+            )
+        output = stream.getvalue()
+        self.assertIn("1969-12-31 16:00:00 PST -0800", output)
+        self.assertIn("Duration: 5 minutes", output)
+        self.assertIn("COMPARISON SUMMARY", output)
+        self.assertIn("Production", output)
+        self.assertIn("Temperature", output)
+        self.assertEqual(json.dumps(report, sort_keys=True), before)
+
     def test_same_archive(self):
         """Reject comparisons against the same database."""
         self.archive(self.baseline, [(300, 1, 5, 99, 50, 1, 0, 0)])

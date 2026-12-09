@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import sqlite3
 import statistics
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 FIELDS = {
     "rxCheckPercent": "%",
@@ -378,7 +379,9 @@ def print_legacy_report(report):
             print(f"  retained_captures: {json.dumps(result['captures'])}")
 
 
-def print_report(report, output_format="table"):
+def print_report(
+    report, output_format="table", timezone_name=None, labels=("Baseline", "Candidate")
+):
     """Select a console presentation without changing exported data."""
     if output_format == "legacy":
         print_legacy_report(report)
@@ -386,7 +389,12 @@ def print_report(report, output_format="table"):
     # Third-Party Libraries
     from rtldavis_terminal_report import print_table_report
 
-    print_table_report(report, detailed=output_format == "detailed")
+    print_table_report(
+        report,
+        detailed=output_format == "detailed",
+        timezone_name=timezone_name,
+        labels=labels,
+    )
 
 
 def add_rf_report(
@@ -473,6 +481,9 @@ def main():
         default="table",
         help="Console output style (default: table; exports unchanged)",
     )
+    parser.add_argument("--timezone", help="IANA timezone for display (default: host)")
+    parser.add_argument("--baseline-label", default="Baseline")
+    parser.add_argument("--candidate-label", default="Candidate")
     parser.add_argument("--wind-validation", action="store_true")
     parser.add_argument("--min-history-span", type=float, default=590)
     parser.add_argument("--max-iss-age", type=float, default=120)
@@ -483,6 +494,8 @@ def main():
     parser.add_argument("--candidate-data-dir", type=Path)
     args = parser.parse_args()
     try:
+        if args.timezone:
+            ZoneInfo(args.timezone)
         end = args.end
         if end is None:
             end = latest_common_end(args.baseline, args.candidate)
@@ -517,14 +530,25 @@ def main():
                 args.baseline_data_dir,
                 args.candidate_data_dir,
             )
-        print_report(report, args.format)
+        print_report(
+            report,
+            args.format,
+            args.timezone,
+            (args.baseline_label, args.candidate_label),
+        )
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
                 json.dump(report, stream, indent=2, allow_nan=False)
                 stream.write("\n")
         if args.csv:
             write_csv(args.csv, report)
-    except (OSError, ValueError, OverflowError, sqlite3.Error) as error:
+    except (
+        OSError,
+        ValueError,
+        OverflowError,
+        sqlite3.Error,
+        ZoneInfoNotFoundError,
+    ) as error:
         parser.exit(1, f"Comparison failed: {error}\n")
 
 
