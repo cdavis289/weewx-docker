@@ -345,9 +345,11 @@ def print_table_report(report, detailed=False, color=None):
             (
                 "Archive coverage",
                 *(
-                    percent(100 * coverage[label + "_records"] / expected)
-                    if expected
-                    else "N/A"
+                    (
+                        percent(100 * coverage[label + "_records"] / expected)
+                        if expected
+                        else "N/A"
+                    )
                     for label in ("baseline", "candidate")
                 ),
             ),
