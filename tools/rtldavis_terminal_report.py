@@ -124,9 +124,7 @@ def wind_report(report, color):
         )
         fields = result.get("fields", {})
         age = fields.get("windGust10Age", {})
-        residual = result.get(
-            "archive_end_minus_iss_timestamp_minus_age_seconds", {}
-        )
+        residual = result.get("archive_end_minus_iss_timestamp_minus_age_seconds", {})
         table(
             ("Seconds", "Count", "Minimum", "Median", "Mean", "Maximum"),
             [
@@ -156,9 +154,21 @@ def rf_report(report, color):
 
     heading("RF RECEIVER PERFORMANCE", color)
     rows = [
-        ("Nominal summary coverage", *(percent(group_value(log, "receiver", "nominal_coverage_percent")) for log in logs)),
-        ("Receiver summaries", *(group_value(log, "receiver", "summaries") for log in logs)),
-        ("Prediction success", *(percent(log.get("accepted_frame_ratio_percent"), 3) for log in logs)),
+        (
+            "Nominal summary coverage",
+            *(
+                percent(group_value(log, "receiver", "nominal_coverage_percent"))
+                for log in logs
+            ),
+        ),
+        (
+            "Receiver summaries",
+            *(group_value(log, "receiver", "summaries") for log in logs),
+        ),
+        (
+            "Prediction success",
+            *(percent(log.get("accepted_frame_ratio_percent"), 3) for log in logs),
+        ),
     ]
     rows.extend(
         (label, *(counter(log, "receiver", key) for log in logs))
@@ -176,11 +186,20 @@ def rf_report(report, color):
         )
     )
     pair_table(rows)
-    print("Counts cover valid nominal log intervals, not necessarily the entire archive window.")
+    print(
+        "Counts cover valid nominal log intervals, "
+        "not necessarily the entire archive window."
+    )
     heading("USB AND LOG QUALITY", color)
     rows = [
-        ("Maximum reported queue depth", *(log.get("max_reported_queue_depth") for log in logs)),
-        ("Largest receiver gap (s)", *(group_value(log, "receiver", "largest_summary_gap_seconds") for log in logs)),
+        (
+            "Maximum reported queue depth",
+            *(log.get("max_reported_queue_depth") for log in logs),
+        ),
+        (
+            "Largest receiver gap (s)",
+            *(group_value(log, "receiver", "largest_summary_gap_seconds") for log in logs),
+        ),
     ]
     rows.extend(
         (label, *(counter(log, "radio", key) for log in logs))
@@ -193,7 +212,10 @@ def rf_report(report, color):
         )
     )
     rows.extend(
-        (key.replace("_", " ").capitalize(), *(log.get(key) if log.get("available") else None for log in logs))
+        (
+            key.replace("_", " ").capitalize(),
+            *(log.get(key) if log.get("available") else None for log in logs),
+        )
         for key in (
             "malformed_lines",
             "duplicate_summaries",
@@ -215,7 +237,11 @@ def rf_report(report, color):
         table(
             ("Absolute error (ms)", "Accepted", "Rejected"),
             [
-                (name, cell(hist.get("accepted", {}).get(key)), cell(hist.get("rejected", {}).get(key)))
+                (
+                    name,
+                    cell(hist.get("accepted", {}).get(key)),
+                    cell(hist.get("rejected", {}).get(key)),
+                )
                 for key, name in zip(buckets, labels)
             ],
         )
@@ -227,15 +253,30 @@ def rf_report(report, color):
         for key, value in timing.get("accepted_percentile_upper_bin_ms", {}).items():
             print(f"{key.upper()} upper timing bin (ms): {cell(value)}")
         consistent = timing.get("counter_consistent")
-        print("Timing counter consistency: " + ("PASS" if consistent is True else "FAIL" if consistent is False else "N/A"))
+        status = "N/A"
+        if consistent is not None:
+            status = "PASS" if consistent else "FAIL"
+        print(f"Timing counter consistency: {status}")
     heading("CAPTURE STORAGE", color)
     pair_table(
         [
-            (f"Retained {kind} captures", *(report.get(label, {}).get("captures", {}).get(kind, {}).get("retained") for label in ("baseline", "candidate")))
+            (
+                f"Retained {kind} captures",
+                *(
+                    report.get(label, {})
+                    .get("captures", {})
+                    .get(kind, {})
+                    .get("retained")
+                    for label in ("baseline", "candidate")
+                ),
+            )
             for kind in ("receiver", "gust")
         ]
         + [
-            (f"{kind} {key.replace('_', ' ')}", *(counter(log, kind + "_storage", key) for log in logs))
+            (
+                f"{kind} {key.replace('_', ' ')}",
+                *(counter(log, kind + "_storage", key) for log in logs),
+            )
             for kind in ("receiver", "gust")
             for key in ("write_failures", "dropped_captures")
         ]
@@ -264,7 +305,12 @@ def print_table_report(report, detailed=False, color=None):
         color = sys.stdout.isatty()
     heading("RTL-DAVIS COMPARISON REPORT", color)
     window = report["window"]
-    for key in ("requested_start", "requested_end", "first_archive_end", "last_archive_end"):
+    for key in (
+        "requested_start",
+        "requested_end",
+        "first_archive_end",
+        "last_archive_end",
+    ):
         stamp = datetime.fromisoformat(window[key])
         print(f"{key.replace('_', ' ').capitalize()}: {stamp.isoformat()} UTC")
         print(f"  Local: {stamp.astimezone().isoformat()}")
@@ -272,28 +318,65 @@ def print_table_report(report, detailed=False, color=None):
     coverage = report["coverage"]
     expected = coverage["expected"]
     heading("ARCHIVE COVERAGE", color)
-    pair_table([
-        ("Expected records", expected, expected),
-        ("Actual records", coverage["baseline_records"], coverage["candidate_records"]),
-        ("Missing records", coverage["baseline_missing"], coverage["candidate_missing"]),
-        ("Archive coverage", *(percent(100 * coverage[label + "_records"] / expected) if expected else "N/A" for label in ("baseline", "candidate"))),
-    ])
+    pair_table(
+        [
+            ("Expected records", expected, expected),
+            (
+                "Actual records",
+                coverage["baseline_records"],
+                coverage["candidate_records"],
+            ),
+            (
+                "Missing records",
+                coverage["baseline_missing"],
+                coverage["candidate_missing"],
+            ),
+            (
+                "Archive coverage",
+                *(
+                    percent(100 * coverage[label + "_records"] / expected)
+                    if expected
+                    else "N/A"
+                    for label in ("baseline", "candidate")
+                ),
+            ),
+        ]
+    )
     print(f"Matched records: {coverage['matched']} / {expected}")
     print(f"Both missing: {coverage['both_missing']}")
-    print(f"Baseline only: {coverage['baseline_only']}  Candidate only: {coverage['candidate_only']}")
+    print(
+        f"Baseline only: {coverage['baseline_only']}  "
+        f"Candidate only: {coverage['candidate_only']}"
+    )
     rx = report["observations"]["rxCheckPercent"]
     heading("ARCHIVE RECEPTION", color)
-    pair_table([
-        (key.capitalize() + " reception", *(percent(rx[label].get(key), 3) for label in ("baseline", "candidate")))
-        for key in ("mean", "min", "max")
-    ])
+    pair_table(
+        [
+            (
+                key.capitalize() + " reception",
+                *(percent(rx[label].get(key), 3) for label in ("baseline", "candidate")),
+            )
+            for key in ("mean", "min", "max")
+        ]
+    )
     matched = rx["matched"]
-    print(f"Candidate better: {matched['candidate_better']}  Baseline better: {matched['baseline_better']}  Equal: {matched['equal']}")
+    print(
+        f"Candidate better: {matched['candidate_better']}  "
+        f"Baseline better: {matched['baseline_better']}  Equal: {matched['equal']}"
+    )
     heading("WEATHER MEASUREMENT AGREEMENT (candidate minus baseline)", color)
     table(
         ("Observation", "Unit", "Count", "Bias", "MAE", "Max abs"),
         [
-            (field, item["unit"], cell(item["matched"]["count"]), *(cell(item["matched"].get(key)) for key in ("bias", "mae", "max_abs_difference")))
+            (
+                field,
+                item["unit"],
+                cell(item["matched"]["count"]),
+                *(
+                    cell(item["matched"].get(key))
+                    for key in ("bias", "mae", "max_abs_difference")
+                ),
+            )
             for field, item in report["observations"].items()
         ],
     )

@@ -468,7 +468,9 @@ def main():
     parser.add_argument("--json", type=Path)
     parser.add_argument("--csv", type=Path)
     parser.add_argument(
-        "--format", choices=("table", "detailed", "legacy"), default="table",
+        "--format",
+        choices=("table", "detailed", "legacy"),
+        default="table",
         help="Console output style (default: table; exports unchanged)",
     )
     parser.add_argument("--wind-validation", action="store_true")

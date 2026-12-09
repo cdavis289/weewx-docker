@@ -1,4 +1,4 @@
-# RTL-Davis terminal comparison output
+# RTL-Davis terminal comparison output #
 
 The archive comparison command defaults to readable terminal tables.
 Existing commands need no changes. Use `--format detailed` for the
