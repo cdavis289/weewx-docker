@@ -198,7 +198,10 @@ def rf_report(report, color):
         ),
         (
             "Largest receiver gap (s)",
-            *(group_value(log, "receiver", "largest_summary_gap_seconds") for log in logs),
+            *(
+                group_value(log, "receiver", "largest_summary_gap_seconds")
+                for log in logs
+            ),
         ),
     ]
     rows.extend(
@@ -233,7 +236,15 @@ def rf_report(report, color):
             continue
         hist = timing.get("histogram_disjoint_ms", {})
         buckets = ("25", "50", "100", "150", "250", "300", "over300")
-        labels = ("0-25", ">25-50", ">50-100", ">100-150", ">150-250", ">250-300", ">300")
+        labels = (
+            "0-25",
+            ">25-50",
+            ">50-100",
+            ">100-150",
+            ">150-250",
+            ">250-300",
+            ">300",
+        )
         table(
             ("Absolute error (ms)", "Accepted", "Rejected"),
             [
@@ -354,7 +365,10 @@ def print_table_report(report, detailed=False, color=None):
         [
             (
                 key.capitalize() + " reception",
-                *(percent(rx[label].get(key), 3) for label in ("baseline", "candidate")),
+                *(
+                    percent(rx[label].get(key), 3)
+                    for label in ("baseline", "candidate")
+                ),
             )
             for key in ("mean", "min", "max")
         ]
