@@ -4,6 +4,7 @@
 from datetime import datetime
 import math
 import sys
+from zoneinfo import ZoneInfo
 
 
 def cell(value, precision=4):
@@ -55,10 +56,10 @@ def reduction(raw, corrected):
     return 100 * (1 - corrected / raw)
 
 
-def pair_table(rows):
+def pair_table(rows, labels=("Baseline", "Candidate")):
     """Print baseline and candidate values in adjacent columns."""
     table(
-        ("Metric", "Baseline", "Candidate"),
+        ("Metric", *labels),
         [(label, cell(a), cell(b)) for label, a, b in rows],
     )
 
@@ -68,7 +69,7 @@ def wind_errors(result, key, color):
     pairs = result.get(key) or {}
     raw = pairs.get("raw", {})
     corrected = pairs.get("corrected", {})
-    heading(key.replace("_", " ").capitalize(), color)
+    heading(key.replace("_", " ").capitalize().replace("iss", "ISS"), color)
     if not raw.get("count"):
         print("No comparable gust observations.")
         return
@@ -95,12 +96,18 @@ def wind_errors(result, key, color):
     )
 
 
-def wind_report(report, color):
+def wind_report(report, color, labels):
     """Print wind comparison and timestamp evidence for each archive."""
-    for label, result in report.items():
-        heading(f"{label.upper()} WIND VALIDATION", color)
+    for label, name in zip(("baseline", "candidate"), labels):
+        result = report.get(label, {})
+        heading(f"{name.upper()} WIND VALIDATION", color)
         if not result.get("available"):
             print("Extended archive fields unavailable.")
+            continue
+        fields = result.get("fields", {})
+        raw_count = result.get("all_pairs", {}).get("raw", {}).get("count")
+        if raw_count == 0 and not any(field.get("count") for field in fields.values()):
+            print("No wind validation observations in this window.")
             continue
         wind_errors(result, "unique_qualified_iss_reports", color)
         corroborated = result.get("corroborated")
@@ -114,7 +121,6 @@ def wind_report(report, color):
         print(f"Excluded pairs: {cell(result.get('excluded_pairs'))}")
         print(f"Repeated reports: {cell(result.get('repeated_qualified_reports'))}")
         heading("Timestamp and qualification quality", color)
-        raw_count = result.get("all_pairs", {}).get("raw", {}).get("count")
         table(
             ("Quality flag (can overlap)", "Count"),
             [
@@ -122,35 +128,57 @@ def wind_report(report, color):
                 for key, value in result.get("quality_flags", {}).items()
             ],
         )
-        fields = result.get("fields", {})
         age = fields.get("windGust10Age", {})
         residual = result.get("archive_end_minus_iss_timestamp_minus_age_seconds", {})
         table(
             ("Seconds", "Count", "Minimum", "Median", "Mean", "Maximum"),
             [
-                (name, *(cell(data.get(key), 3) for key in keys))
-                for name, data in (("ISS report age", age), ("Age residual", residual))
+                (name, *(cell(data.get(key), precision) for key in keys))
+                for name, data, precision in (
+                    ("ISS report age", age, 3),
+                    ("Age residual", residual, 6),
+                )
                 for keys in [("count", "min", "median", "mean", "max")]
             ],
         )
+        heading("Wind history and sample coverage", color)
+        table(
+            ("Archive field", "Count", "Minimum", "Median", "Mean", "Maximum"),
+            [
+                (
+                    name,
+                    *(cell(fields.get(field, {}).get(key), 3) for key in keys),
+                )
+                for name, field in (
+                    ("Aligned history (s)", "windGust10RxSpanAtIss"),
+                    ("Aligned samples", "windGust10RxSamplesAtIss"),
+                    ("Current history (s)", "windGust10RxSpan"),
+                    ("Current samples", "windGust10RxSamples"),
+                )
+                for keys in [("count", "min", "median", "mean", "max")]
+            ],
+        )
+        print("History statistics include all available archive values.")
         print("Gust errors are relative to aligned receiver peaks, not ground truth.")
 
 
-def rf_report(report, color):
+def counter(log, group, key):
+    """Return a counter only when present in every valid summary."""
+    summary = log.get("groups", {}).get(group, {})
+    observations = summary.get("counter_observations", {}).get(key)
+    if not observations or observations != summary.get("summaries"):
+        return None
+    if summary.get("invalid_negative_deltas", {}).get(key):
+        return None
+    return summary.get("counter_totals", {}).get(key)
+
+
+def rf_report(report, color, names):
     """Print receiver counters with explicit nominal diagnostic coverage."""
     logs = [report.get(label, {}).get("log", {}) for label in ("baseline", "candidate")]
 
     def group_value(log, group, key):
         return log.get("groups", {}).get(group, {}).get(key)
-
-    def counter(log, group, key):
-        summary = log.get("groups", {}).get(group, {})
-        observations = summary.get("counter_observations", {}).get(key)
-        if not observations or observations != summary.get("summaries"):
-            return None
-        if summary.get("invalid_negative_deltas", {}).get(key):
-            return None
-        return summary.get("counter_totals", {}).get(key)
 
     heading("RF RECEIVER PERFORMANCE", color)
     rows = [
@@ -185,7 +213,7 @@ def rf_report(report, color):
             ("Unresolved rejected slots", "timing_rejection_unresolved"),
         )
     )
-    pair_table(rows)
+    pair_table(rows, names)
     print(
         "Counts cover valid nominal log intervals, "
         "not necessarily the entire archive window."
@@ -227,8 +255,8 @@ def rf_report(report, color):
             "negative_counter_deltas",
         )
     )
-    pair_table(rows)
-    for label, log in zip(("Baseline", "Candidate"), logs):
+    pair_table(rows, names)
+    for label, log in zip(names, logs):
         heading(f"{label.upper()} PACKET ARRIVAL TIMING", color)
         timing = log.get("timing", {})
         if not timing.get("available"):
@@ -290,7 +318,8 @@ def rf_report(report, color):
             )
             for kind in ("receiver", "gust")
             for key in ("write_failures", "dropped_captures")
-        ]
+        ],
+        names,
     )
 
 
@@ -310,22 +339,99 @@ def flatten(value, prefix=""):
         yield prefix, cell(value)
 
 
-def print_table_report(report, detailed=False, color=None):
+OBSERVATION_NAMES = {
+    "rxCheckPercent": "Reception",
+    "outTemp": "Temperature",
+    "outHumidity": "Humidity",
+    "barometer": "Barometer",
+    "pressure": "Pressure",
+    "windSpeed": "Wind speed",
+    "windGust": "Wind gust",
+    "windDir": "Wind direction",
+    "windGustDir": "Gust direction",
+    "rain": "Rain",
+    "rainRate": "Rain rate",
+    "radiation": "Solar radiation",
+    "UV": "UV index",
+}
+
+
+def print_window(window, timezone_name, labels):
+    """Show requested and aligned windows in compact, explicit timezones."""
+    zone = ZoneInfo(timezone_name) if timezone_name else None
+    start = datetime.fromisoformat(window["requested_start"])
+    end = datetime.fromisoformat(window["requested_end"])
+    print(f"Baseline: {labels[0]}")
+    print(f"Candidate: {labels[1]}")
+    print(f"Start: {start.astimezone(zone).strftime('%Y-%m-%d %H:%M:%S %Z %z')}")
+    print(f"End:   {end.astimezone(zone).strftime('%Y-%m-%d %H:%M:%S %Z %z')}")
+    print(f"UTC window: {start.isoformat()} to {end.isoformat()}")
+    print(f"Duration: {(end - start).total_seconds() / 60:g} minutes")
+    first = window["first_archive_end"]
+    last = window["last_archive_end"]
+    print(f"Archive ends (UTC): {first} to {last}")
+    print(f"Archive interval: {window['interval_minutes']} minutes")
+
+
+def print_summary(report, color, labels):
+    """Highlight matched reception and available diagnostic evidence."""
+    heading("COMPARISON SUMMARY", color)
+    coverage = report["coverage"]
+    print(f"Matched archive records: {coverage['matched']} / {coverage['expected']}")
+    rx = report["observations"]["rxCheckPercent"]["matched"]
+    bias = rx.get("bias")
+    delta = "N/A" if bias is None else f"{bias:+.3f} percentage points"
+    print(f"Matched reception difference: {delta} (n={rx['count']})")
+    if "rf_diagnostics" in report:
+        rf = report["rf_diagnostics"]
+        logs = [rf.get(key, {}).get("log", {}) for key in ("baseline", "candidate")]
+        pair_table(
+            [
+                (
+                    label,
+                    *(counter(log, "receiver", key) for log in logs),
+                )
+                for label, key in (
+                    ("Missed predictions", "missed_predictions"),
+                    ("Synchronization losses", "sync_losses"),
+                )
+            ],
+            labels,
+        )
+        timing = logs[1].get("timing", {})
+        consistent = timing.get("counter_consistent")
+        status = "N/A"
+        if timing.get("available") and consistent is not None:
+            status = "PASS" if consistent else "FAIL"
+        print(f"Candidate timing counter consistency: {status}")
+        print("RF counts cover valid nominal summary intervals only.")
+    if "wind_validation" in report:
+        wind = report["wind_validation"].get("candidate", {})
+        pairs = wind.get("unique_qualified_iss_reports") or {}
+        raw = pairs.get("raw", {})
+        selected = pairs.get("corrected", {})
+        print(f"Candidate qualified ISS reports: {cell(raw.get('count'))}")
+        value = reduction(raw.get("mae"), selected.get("mae"))
+        print(f"Candidate wind MAE reduction: {percent(value)}")
+        flags = wind.get("quality_flags", {})
+        count = wind.get("all_pairs", {}).get("raw", {}).get("count")
+        invalid = flags.get("invalid_timestamp") if count else None
+        print(f"Candidate invalid timestamp flags: {cell(invalid)}")
+
+
+def print_table_report(
+    report,
+    detailed=False,
+    color=None,
+    timezone_name=None,
+    labels=("Baseline", "Candidate"),
+):
     """Render report data without changing the report or the source archives."""
     if color is None:
         color = sys.stdout.isatty()
     heading("RTL-DAVIS COMPARISON REPORT", color)
-    window = report["window"]
-    for key in (
-        "requested_start",
-        "requested_end",
-        "first_archive_end",
-        "last_archive_end",
-    ):
-        stamp = datetime.fromisoformat(window[key])
-        print(f"{key.replace('_', ' ').capitalize()}: {stamp.isoformat()} UTC")
-        print(f"  Local: {stamp.astimezone().isoformat()}")
-    print(f"Archive interval: {window['interval_minutes']} minutes")
+    print_window(report["window"], timezone_name, labels)
+    print_summary(report, color, labels)
     coverage = report["coverage"]
     expected = coverage["expected"]
     heading("ARCHIVE COVERAGE", color)
@@ -353,7 +459,8 @@ def print_table_report(report, detailed=False, color=None):
                     for label in ("baseline", "candidate")
                 ),
             ),
-        ]
+        ],
+        labels,
     )
     print(f"Matched records: {coverage['matched']} / {expected}")
     print(f"Both missing: {coverage['both_missing']}")
@@ -373,7 +480,8 @@ def print_table_report(report, detailed=False, color=None):
                 ),
             )
             for key in ("mean", "min", "max")
-        ]
+        ],
+        labels,
     )
     matched = rx["matched"]
     print(
@@ -385,7 +493,7 @@ def print_table_report(report, detailed=False, color=None):
         ("Observation", "Unit", "Count", "Bias", "MAE", "Max abs"),
         [
             (
-                field,
+                OBSERVATION_NAMES.get(field, field),
                 item["unit"],
                 cell(item["matched"]["count"]),
                 *(
@@ -397,9 +505,9 @@ def print_table_report(report, detailed=False, color=None):
         ],
     )
     if "rf_diagnostics" in report:
-        rf_report(report["rf_diagnostics"], color)
+        rf_report(report["rf_diagnostics"], color, labels)
     if "wind_validation" in report:
-        wind_report(report["wind_validation"], color)
+        wind_report(report["wind_validation"], color, labels)
     if detailed:
         for key, value in report.items():
             heading(f"DETAIL: {key.upper().replace('_', ' ')}", color)
