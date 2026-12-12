@@ -58,3 +58,24 @@ checks assess completeness and malformed/conflicting logs, not accuracy.
 Use existing `compare-rtldavis-progress.py --report ... --report ...`
 on the resulting manifested report directories for cumulative indexed
 counts and agreement. Old reports remain supported.
+
+## Type 9 occurrence groups and precision hypothesis ##
+
+Detailed Type 9 logs are optional. When reconciliation succeeds, the analyzer
+groups consecutive valid reports of the same transmitter and gust magnitude
+only while their inferred occurrence windows have a nonempty common
+intersection. Sentinels, invalid reports, changed magnitudes or disjoint
+windows break a group. This deliberately avoids transitive overlap chaining.
+Groups are hypotheses, not unique physical gust counts. Cross-archive
+membership refers to report delivery archives; multiple eligible archive
+ends in one group merit investigation. Inconsistent evidence disables grouping.
+
+The JSON `precision_comparison` section uses the same qualified matched
+archives with nonmissing receiver, indexed and production gusts. It retains
+the fractional receiver maximum for an uplift compatible with half-up
+nearest-whole-mph rounding, and otherwise retains the indexed selection.
+Both policies are compared with the receiver and production archive on
+identical samples. This is an offline hypothesis, not confirmed ISS rounding
+or a driver change. The terminal reports the reconciliation, group counts
+and paired MAE. Detailed group membership and comparison rows remain in JSON.
+Neither acceptance thresholds nor operational weather values change.
