@@ -105,7 +105,8 @@ def historical_records(path, lower, upper):
     }
 
 
-def collect_logs(container_id, start, end, destination, historical=None, target=95.0):
+def collect_logs(container_id, start, end, destination, historical=None, target=95.0,
+                 delivery_grace=0):
     """Preserve useful records across non-monotonic retrieval attempts.
 
     Historical inputs are operator-supplied, not authenticated container logs.
@@ -116,6 +117,11 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
     lower, upper = timestamp(start), timestamp(end)
     if lower >= upper:
         raise ValueError("Invalid collection window")
+    if not math.isfinite(delivery_grace) or not 0 <= delivery_grace <= 300:
+        raise ValueError("Invalid log delivery grace")
+    delivery_upper = upper + delivery_grace
+    delivery_end = (datetime.fromtimestamp(delivery_upper, timezone.utc).isoformat()
+                    if delivery_grace else end)
     destination = Path(destination)
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
@@ -150,10 +156,10 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
             )
             return result
 
-        new, metadata = retrieve_logs(container_id, start, end)
+        new, metadata = retrieve_logs(container_id, start, delivery_end)
         result = merge(set(new), metadata)
         if historical is not None:
-            new, metadata = historical_records(historical, lower, upper)
+            new, metadata = historical_records(historical, lower, delivery_upper)
             result = merge(new, metadata)
         if not result["target_met"] and attempts[0].get("failure") in {
             "scan_limit",
@@ -164,9 +170,9 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
             # boundary record is not lost to Docker timestamp rounding.
             cursor = lower
             for _ in range(MAX_CHUNKS):
-                if cursor >= upper or result["target_met"]:
+                if cursor >= delivery_upper or result["target_met"]:
                     break
-                boundary = min(cursor + CHUNK_SECONDS, upper)
+                boundary = min(cursor + CHUNK_SECONDS, delivery_upper)
                 chunk_start = datetime.fromtimestamp(
                     max(lower, cursor - 1), timezone.utc
                 ).isoformat()
@@ -180,7 +186,7 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
         for tail in TAILS:
             if result["target_met"]:
                 break
-            new, metadata = retrieve_logs(container_id, start, end, tail=tail)
+            new, metadata = retrieve_logs(container_id, start, delivery_end, tail=tail)
             result = merge(set(new), metadata)
         with private_open(destination) as stream:
             with scratch.open(encoding="utf-8") as source:

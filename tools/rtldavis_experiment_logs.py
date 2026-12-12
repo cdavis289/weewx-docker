@@ -21,7 +21,9 @@ MAX_LINE_BYTES = 1024 * 1024
 
 def relevant(line):
     """Retain diagnostic markers, including malformed diagnostic messages."""
-    return "RF diagnostics" in line or "RF health" in line
+    return any(marker in line for marker in (
+        "RF diagnostics", "RF health", "Wind indexed gust shadow",
+    ))
 
 
 def stream_records(process, lower, upper, timeout, max_bytes):

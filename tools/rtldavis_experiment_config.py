@@ -106,13 +106,15 @@ def validate_experiment(config):
     object_keys(
         config,
         ("schema_version", "experiment_id", "mode", "phases"),
-        ("thresholds",),
+        ("thresholds", "indexed_gust"),
     )
     if type(config["schema_version"]) is not int or config["schema_version"] != 1:
         raise ValueError("Unsupported experiment schema version")
     nonempty(config["experiment_id"], "experiment_id")
     if config["mode"] not in ("parallel", "crossover"):
         raise ValueError("Experiment mode must be parallel or crossover")
+    if type(config.get("indexed_gust", False)) is not bool:
+        raise ValueError("indexed_gust must be boolean")
     policy = thresholds(config.get("thresholds", {}))
     phases = config["phases"]
     if not isinstance(phases, list) or not phases:
@@ -143,6 +145,8 @@ def validate_experiment(config):
         previous_end = end
         for role in DRIVER_ROLES:
             validate_receiver(phase[role])
+        if config.get("indexed_gust") and not phase["candidate"].get("log"):
+            raise ValueError("Indexed evaluation requires candidate log evidence")
         if phase["baseline"]["sdr_serial"] == phase["candidate"]["sdr_serial"]:
             raise ValueError("Receivers must use different SDR serial numbers")
         if phase["baseline"]["archive"] == phase["candidate"]["archive"]:

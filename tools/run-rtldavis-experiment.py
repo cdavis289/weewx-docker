@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--phase-id", default="parallel")
     parser.add_argument("--start", default="auto")
     parser.add_argument("--end")
+    parser.add_argument("--indexed-gust", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     try:
@@ -51,6 +52,8 @@ def main():
             value = getattr(args, name)
             if value is not None:
                 command.extend(["--" + name.replace("_", "-"), value])
+        if args.indexed_gust:
+            command.append("--indexed-gust")
         with patch.object(sys, "argv", command):
             if collector["main"]() != 0:
                 raise ValueError("Evidence collection failed")

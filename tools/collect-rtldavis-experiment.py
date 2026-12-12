@@ -125,6 +125,10 @@ def build_configuration(args):
         "thresholds": {},
         "phases": [phase],
     }
+    if getattr(args, "indexed_gust", False):
+        config["indexed_gust"] = True
+        if getattr(args, "preserve_evidence", False):
+            config["phases"][0]["candidate"].setdefault("log", "candidate.log")
     validate_experiment(config)
     verify_receivers(args, receivers)
     provenance = {
@@ -190,6 +194,8 @@ def preserve_evidence(args, config, provenance, output):
             end,
             output / log_name,
             historical=getattr(args, f"{role}_log"),
+            **({"delivery_grace": 60} if role == "candidate"
+               and config.get("indexed_gust") else {}),
         )
         logs["path"] = log_name
         # Evaluate collection coverage over the same aligned window as the evaluator.
@@ -239,6 +245,7 @@ def main():
         help="Explicit offset-bearing timestamp or auto (default)",
     )
     parser.add_argument("--end")
+    parser.add_argument("--indexed-gust", action="store_true")
     parser.add_argument(
         "--preserve-evidence",
         action="store_true",
