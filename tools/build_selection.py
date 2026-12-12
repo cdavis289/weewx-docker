@@ -41,6 +41,8 @@ SAFE_FILES = {
     "tools/rtldavis_experiment_source.py",
     "tools/rtldavis_rf_comparison.py",
     "tools/rtldavis_wind_comparison.py",
+    "tools/rtldavis_indexed_comparison.py",
+    "tools/test-rtldavis-indexed-comparison.py",
     "tools/run-rtldavis-experiment.py",
     "tools/test-rtldavis-candidate.py",
     "tools/test-rtldavis-comparison.py",

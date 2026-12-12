@@ -87,6 +87,7 @@ jobs:
           python3 -W error::ResourceWarning tools/test-rtldavis-experiment-orchestration.py
           python3 -W error::ResourceWarning tools/test-rtldavis-wind-schema-migration.py
           python3 tools/test-rtldavis-gust-attribution.py
+          python3 -W error::ResourceWarning tools/test-rtldavis-indexed-comparison.py
           python3 tools/validate-rtldavis.py
       - name: Select container builds
         id: select
