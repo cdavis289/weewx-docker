@@ -158,6 +158,69 @@ class IndexedTests(unittest.TestCase):
         self.assertFalse(result["consistent"])
         self.assertEqual(result["quality"]["malformed"], 1)
 
+    def test_occurrence_intersection(self):
+        """Reject transitive chaining and retain cross-archive report membership."""
+        # Third-Party Libraries
+        from rtldavis_type9_analysis import occurrence_groups
+
+        raw = {
+            stamp: {
+                "index": index,
+                "gust_raw_mph": 2,
+                "shadow_input_present": True,
+                "transmitter": 7,
+            }
+            for stamp, index in ((550, 0), (590, 0), (630, 0))
+        }
+        attrs = {
+            (600, 550): {"archive_end": 600, "classification": "eligible"},
+            (600, 590): {"archive_end": 600, "classification": "eligible"},
+            (900, 630): {"archive_end": 900, "classification": "ambiguous"},
+        }
+        groups = occurrence_groups(raw, attrs)
+        self.assertEqual([g["report_count"] for g in groups], [2, 1])
+        self.assertEqual((groups[0]["lower_utc"], groups[0]["upper_utc"]), (530, 550))
+        raw[630]["index"] = 1
+        groups = occurrence_groups(raw, attrs)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["archive_ends"], [600, 900])
+        self.assertEqual(groups[0]["eligible_archive_ends"], [600])
+
+    def test_precision_hypothesis(self):
+        """Retain fractional speeds only for rounding-compatible qualified uplifts."""
+        # Third-Party Libraries
+        from rtldavis_type9_analysis import precision_comparison
+
+        rows = [
+            {
+                **shadow(600, 1.5625, 2),
+                "qualified": True,
+                "production_gust_mph": 2,
+            },
+            {
+                **shadow(900, 1.8125, 2),
+                "qualified": True,
+                "production_gust_mph": 2,
+            },
+            {
+                **shadow(1200, 58.625, 76),
+                "qualified": True,
+                "production_gust_mph": 76,
+            },
+            {
+                **shadow(1500, 1.5, 2),
+                "qualified": False,
+                "production_gust_mph": 2,
+            },
+        ]
+        result = precision_comparison(rows)
+        self.assertEqual(result["count"], 3)
+        self.assertEqual(result["changed_archives"], 2)
+        self.assertEqual(result["retained_uplifts"], 1)
+        self.assertEqual(
+            [r["precision_mph"] for r in result["rows"]], [1.5625, 1.8125, 76]
+        )
+
     def test_missing_and_malformed(self):
         """Do not fill missing evidence with zeros."""
         self.write({"archive_end": 600})

@@ -91,6 +91,110 @@ def expected_class(row, step):
     return label, lower, upper
 
 
+def occurrence_groups(raw, attrs):
+    """Group consecutive same-magnitude reports with a common time intersection."""
+    groups = []
+    current = None
+    for stamp, row in sorted(raw.items()):
+        index, gust = row["index"], row["gust_raw_mph"]
+        if not row["shadow_input_present"] or not 0 <= index <= 9 or gust >= 255:
+            current = None
+            continue
+        lower, upper = stamp - (index + 1) * 60, stamp - index * 60
+        transmitter = row.get("transmitter")
+        if (
+            current is None
+            or current["gust_mph"] != gust
+            or current["transmitter"] != transmitter
+            or max(lower, current["lower_utc"]) >= min(upper, current["upper_utc"])
+        ):
+            current = {
+                "gust_mph": gust,
+                "transmitter": transmitter,
+                "lower_utc": lower,
+                "upper_utc": upper,
+                "timestamps": [],
+            }
+            groups.append(current)
+        else:
+            current["lower_utc"] = max(lower, current["lower_utc"])
+            current["upper_utc"] = min(upper, current["upper_utc"])
+        current["timestamps"].append(stamp)
+
+    by_stamp = defaultdict(list)
+    for (_, stamp), row in attrs.items():
+        by_stamp[stamp].append(row)
+    for group in groups:
+        reports = [
+            row
+            for stamp in group["timestamps"]
+            for row in by_stamp[stamp]
+        ]
+        group["report_count"] = len(group["timestamps"])
+        group["archive_ends"] = sorted({row["archive_end"] for row in reports})
+        group["eligible_archive_ends"] = sorted(
+            {
+                row["archive_end"]
+                for row in reports
+                if row["classification"] == "eligible"
+            }
+        )
+    return groups
+
+
+def precision_comparison(rows):
+    """Compare an assumed nearest-integer policy on identical qualified rows."""
+    # Third-Party Libraries
+    from rtldavis_wind_comparison import errors
+
+    paired = []
+    for row in rows:
+        if not row["qualified"] or not all(
+            number(row.get(key))
+            for key in ("receiver_mph", "indexed_mph", "production_gust_mph")
+        ):
+            continue
+        receiver = row["receiver_mph"]
+        indexed = row["indexed_mph"]
+        iss = row["eligible_iss_mph"]
+        compatible = (
+            indexed > receiver
+            and iss is not None
+            and math.floor(receiver + 0.5) == iss
+        )
+        paired.append(
+            {
+                "archive_end": row["archive_end"],
+                "receiver_mph": receiver,
+                "production_gust_mph": row["production_gust_mph"],
+                "indexed_mph": indexed,
+                "precision_mph": receiver if compatible else indexed,
+                "rounding_compatible_uplift": compatible,
+            }
+        )
+    comparisons = {}
+    for reference in ("receiver_mph", "production_gust_mph"):
+        comparisons[reference] = {
+            algorithm: errors(
+                [row[algorithm] - row[reference] for row in paired]
+            )
+            for algorithm in ("indexed_mph", "precision_mph")
+        }
+    return {
+        "count": len(paired),
+        "changed_archives": sum(row["rounding_compatible_uplift"] for row in paired),
+        "retained_uplifts": sum(
+            row["precision_mph"] > row["receiver_mph"] for row in paired
+        ),
+        "comparisons": comparisons,
+        "rows": paired,
+        "interpretation": (
+            "Offline hypothesis only: half-up nearest-whole-mph rounding "
+            "is not established ISS behavior. Receiver agreement is not accuracy."
+        ),
+    }
+
+
 def analyze_type9(path, start, end, step, shadows):
     """Audit exact joins, counts, inferred windows and advisory uplift rounding."""
     raw, attrs, quality = read_records(path, start, end, step)
@@ -174,6 +278,7 @@ def analyze_type9(path, start, end, step, shadows):
         previous = stamp, row, upper
 
     available = bool(raw or attrs)
+    groups = occurrence_groups(raw, attrs) if not any(quality.values()) else []
     keys = (
         "malformed",
         "duplicates",
@@ -199,6 +304,13 @@ def analyze_type9(path, start, end, step, shadows):
         "archives_checked": len(shadows) if available else 0,
         "quality": {key: quality[key] for key in keys} if available else {},
         "equal_magnitude_index_resets": resets,
+        "occurrence_groups": groups,
+        "occurrence_group_count": len(groups),
+        "cross_archive_groups": sum(len(g["archive_ends"]) > 1 for g in groups),
+        "multi_eligible_archive_groups": sum(
+            len(g["eligible_archive_ends"]) > 1 for g in groups
+        ),
+        "grouping_available": available and not any(quality.values()),
         "uplifts": uplifts if available else [],
         "interpretation": (
             "Occurrence windows and nearest-integer rounding are hypotheses; "

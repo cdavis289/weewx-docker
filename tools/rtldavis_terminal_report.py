@@ -433,6 +433,59 @@ def print_summary(report, color, labels):
         )
 
 
+def type9_report(report, color):
+    """Print advisory evidence checks and offline precision comparison."""
+    detail = report.get("type9", {})
+    heading("TYPE 9 EVIDENCE", color)
+    if not detail.get("available"):
+        print("Detailed Type 9 evidence unavailable.")
+    else:
+        print(f"Reconciliation: {'PASS' if detail['consistent'] else 'FAIL'}")
+        table(
+            ("Metric", "Count"),
+            [
+                (key.replace("_", " "), cell(detail.get(key)))
+                for key in (
+                    "raw_reports",
+                    "zero_zero_sentinels",
+                    "shadow_inputs",
+                    "matched_raw_reports",
+                    "attributions",
+                    "archives_checked",
+                    "occurrence_group_count",
+                    "cross_archive_groups",
+                    "multi_eligible_archive_groups",
+                )
+            ],
+        )
+        print(f"Equal-magnitude index resets: {len(detail['equal_magnitude_index_resets'])}")
+        if not detail.get("grouping_available"):
+            print("Occurrence grouping unavailable: incomplete or inconsistent evidence.")
+        for key, value in detail["quality"].items():
+            if value:
+                print(f"Quality issue: {key} = {value}")
+        print(detail["interpretation"])
+    precision = report.get("precision_comparison")
+    if precision is None:
+        return
+    heading("OFFLINE PRECISION-PRESERVING HYPOTHESIS", color)
+    print(f"Qualified paired archives: {precision['count']}")
+    print(f"Changed archives: {precision['changed_archives']}")
+    print(f"Retained uplifts: {precision['retained_uplifts']}")
+    table(
+        ("Reference", "Indexed MAE", "Precision MAE"),
+        [
+            (
+                reference,
+                cell(metrics["indexed_mph"]["mae"]),
+                cell(metrics["precision_mph"]["mae"]),
+            )
+            for reference, metrics in precision["comparisons"].items()
+        ],
+    )
+    print(precision["interpretation"])
+
+
 def indexed_report(report, color):
     """Present indexed attribution and paired agreement in existing table style."""
     heading("INDEXED GUST ATTRIBUTION", color)
@@ -541,6 +594,7 @@ def indexed_report(report, color):
         ],
     )
     print(report["interpretation"])
+    type9_report(report, color)
 
 
 def print_table_report(
