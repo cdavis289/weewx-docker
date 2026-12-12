@@ -71,7 +71,12 @@ class IndexedTests(unittest.TestCase):
             900: {"windGust": 3, "rxCheckPercent": 100, "usUnits": 1},
         }
         result = analyze(
-            self.log, 300, 900, 300, baseline, candidate,
+            self.log,
+            300,
+            900,
+            300,
+            baseline,
+            candidate,
             lambda field, value, units: value,
         )
         self.assertEqual(result["all_shadow"]["uplift_archives"], 1)
@@ -102,14 +107,20 @@ class IndexedTests(unittest.TestCase):
         """Do not fill missing evidence with zeros."""
         self.write({"archive_end": 600})
         result = analyze(
-            self.log, 300, 600, 300, {600: {}}, {600: {}},
+            self.log,
+            300,
+            600,
+            300,
+            {600: {}},
+            {600: {}},
             lambda field, value, units: value,
         )
         self.assertEqual(result["missing_shadow_for_matched"], 1)
         self.assertEqual(result["log_quality"]["malformed"], 1)
         self.assertIsNone(
-            result["agreement"]["qualified"]["versus_candidate_receiver"]
-            ["algorithms"]["indexed_mph"]["mae"]
+            result["agreement"]["qualified"]["versus_candidate_receiver"]["algorithms"][
+                "indexed_mph"
+            ]["mae"]
         )
 
 

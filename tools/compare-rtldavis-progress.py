@@ -63,7 +63,9 @@ def load_report(directory):
     if indexed is not None:
         indexed_metrics = {
             "qualified_archives": indexed["qualified_matched"]["archives"],
-            "historical_reports": indexed["qualified_matched"]["report_counts"]["historical"],
+            "historical_reports": indexed["qualified_matched"]["report_counts"][
+                "historical"
+            ],
             "uplift_archives": indexed["qualified_matched"]["uplift_archives"],
             "missing_shadow": indexed["missing_shadow_for_matched"],
             "agreement": indexed["agreement"]["qualified"],
@@ -149,8 +151,10 @@ def main():
             indexed = item["indexed_metrics"]
             if indexed is not None:
                 for key in (
-                    "qualified_archives", "historical_reports",
-                    "uplift_archives", "missing_shadow",
+                    "qualified_archives",
+                    "historical_reports",
+                    "uplift_archives",
+                    "missing_shadow",
                 ):
                     print(f"  indexed {key}: {indexed[key]}")
                 for name, comparison in indexed["agreement"].items():

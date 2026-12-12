@@ -105,8 +105,15 @@ def historical_records(path, lower, upper):
     }
 
 
-def collect_logs(container_id, start, end, destination, historical=None, target=95.0,
-                 delivery_grace=0):
+def collect_logs(
+    container_id,
+    start,
+    end,
+    destination,
+    historical=None,
+    target=95.0,
+    delivery_grace=0,
+):
     """Preserve useful records across non-monotonic retrieval attempts.
 
     Historical inputs are operator-supplied, not authenticated container logs.
@@ -120,8 +127,11 @@ def collect_logs(container_id, start, end, destination, historical=None, target=
     if not math.isfinite(delivery_grace) or not 0 <= delivery_grace <= 300:
         raise ValueError("Invalid log delivery grace")
     delivery_upper = upper + delivery_grace
-    delivery_end = (datetime.fromtimestamp(delivery_upper, timezone.utc).isoformat()
-                    if delivery_grace else end)
+    delivery_end = (
+        datetime.fromtimestamp(delivery_upper, timezone.utc).isoformat()
+        if delivery_grace
+        else end
+    )
     destination = Path(destination)
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)

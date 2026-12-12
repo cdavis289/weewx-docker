@@ -307,8 +307,14 @@ def compare(
         from rtldavis_indexed_comparison import analyze as analyze_indexed
 
         report["indexed_gust"] = analyze_indexed(
-            indexed_log, aligned_start, aligned_end, step,
-            baseline, candidate, normalize, indexed_min_rx,
+            indexed_log,
+            aligned_start,
+            aligned_end,
+            step,
+            baseline,
+            candidate,
+            normalize,
+            indexed_min_rx,
         )
     return report
 
@@ -396,6 +402,7 @@ def print_report(
     if output_format == "legacy":
         print_legacy_report(report)
         if "indexed_gust" in report:
+            # Third-Party Libraries
             from rtldavis_terminal_report import indexed_report
 
             indexed_report(report["indexed_gust"], False)

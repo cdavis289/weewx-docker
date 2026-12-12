@@ -8,7 +8,7 @@ from pathlib import Path
 import statistics
 
 # Third-Party Libraries
-from rtldavis_wind_comparison import errors, TOLERANCE
+from rtldavis_wind_comparison import TOLERANCE, errors
 
 MARKER = "Wind indexed gust shadow "
 COUNTS = ("eligible", "historical", "ambiguous", "invalid")
@@ -40,9 +40,7 @@ def validate(row, step):
         raise ValueError("Invalid coverage gap")
     receiver, iss, selected = (row[key] for key in SPEEDS)
     expected = (
-        max(receiver, iss)
-        if receiver is not None and iss is not None
-        else receiver
+        max(receiver, iss) if receiver is not None and iss is not None else receiver
     )
     if selected != expected or row["recovered"] != (
         receiver is not None and selected > receiver
@@ -95,8 +93,7 @@ def summarize(rows):
         "coverage_qualified": sum(row["coverage_proxy"] for row in rows),
         "report_counts": {key: sum(row[key] for row in rows) for key in COUNTS},
         "historical_only_archives": sum(
-            row["historical"] > 0 and row["eligible"] == 0
-            for row in rows
+            row["historical"] > 0 and row["eligible"] == 0 for row in rows
         ),
         "receiver_fallback_archives": sum(
             row["receiver_mph"] is not None and row["eligible_iss_mph"] is None
@@ -107,8 +104,11 @@ def summarize(rows):
             row["recovered"] and row["coverage_proxy"] for row in rows
         ),
         "max_uplift_mph": max(
-            (row["indexed_mph"] - row["receiver_mph"] for row in rows
-             if row["receiver_mph"] is not None),
+            (
+                row["indexed_mph"] - row["receiver_mph"]
+                for row in rows
+                if row["receiver_mph"] is not None
+            ),
             default=None,
         ),
     }
@@ -117,7 +117,8 @@ def summarize(rows):
 def agreement(rows, reference, algorithms):
     """Use identical nonmissing samples for all algorithms in a comparison."""
     paired = [
-        row for row in rows
+        row
+        for row in rows
         if all(number(row.get(key)) for key in (reference, *algorithms))
     ]
     result = {
@@ -143,7 +144,8 @@ def agreement(rows, reference, algorithms):
         key: {
             metric: (
                 100 * (1 - selected[metric] / item[metric])
-                if item[metric] is not None and item[metric] > TOLERANCE
+                if item[metric] is not None
+                and item[metric] > TOLERANCE
                 and selected[metric] is not None
                 else None
             )
@@ -164,8 +166,10 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
     rows = []
     for stamp in sorted(common & shadows.keys()):
         row = {"dateTime": stamp, **shadows[stamp]}
-        for label, record in (("production", baseline[stamp]),
-                              ("candidate", candidate[stamp])):
+        for label, record in (
+            ("production", baseline[stamp]),
+            ("candidate", candidate[stamp]),
+        ):
             row[label + "_gust_mph"] = normalize(
                 "windGust", record.get("windGust"), record["usUnits"]
             )
@@ -182,11 +186,13 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
     for label, group in (("all_matched", rows), ("qualified", qualified)):
         metrics[label] = {
             "versus_candidate_receiver": agreement(
-                group, "receiver_mph",
+                group,
+                "receiver_mph",
                 ("production_gust_mph", "candidate_gust_mph", "indexed_mph"),
             ),
             "versus_production_archive": agreement(
-                group, "production_gust_mph",
+                group,
+                "production_gust_mph",
                 ("receiver_mph", "candidate_gust_mph", "indexed_mph"),
             ),
         }
@@ -194,14 +200,17 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
     for low, high in ((0, 10), (10, 15), (15, 20), (20, 30), (30, None)):
         label = f"{low}-{high}" if high is not None else f"{low}+"
         group = [
-            row for row in qualified
-            if number(row["receiver_mph"]) and row["receiver_mph"] >= low
+            row
+            for row in qualified
+            if number(row["receiver_mph"])
+            and row["receiver_mph"] >= low
             and (high is None or row["receiver_mph"] < high)
         ]
         bands[label] = {
             "summary": summarize(group),
             "agreement": agreement(
-                group, "receiver_mph",
+                group,
+                "receiver_mph",
                 ("production_gust_mph", "candidate_gust_mph", "indexed_mph"),
             ),
         }
@@ -231,11 +240,20 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
 def write_interval_csv(path, report):
     """Export exact joined rows without overwriting existing files."""
     fields = (
-        "dateTime", "archive_end", "interval_seconds", *SPEEDS,
-        "production_gust_mph", "candidate_gust_mph",
-        "production_rx_percent", "candidate_rx_percent",
-        "samples", "max_gap_seconds", "coverage_proxy", "qualified",
-        "recovered", *COUNTS,
+        "dateTime",
+        "archive_end",
+        "interval_seconds",
+        *SPEEDS,
+        "production_gust_mph",
+        "candidate_gust_mph",
+        "production_rx_percent",
+        "candidate_rx_percent",
+        "samples",
+        "max_gap_seconds",
+        "coverage_proxy",
+        "qualified",
+        "recovered",
+        *COUNTS,
     )
     with Path(path).open("x", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")

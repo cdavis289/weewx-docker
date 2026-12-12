@@ -1,4 +1,4 @@
-# Natural-weather indexed gust comparison
+# Natural-weather indexed gust comparison #
 
 Extend the existing read-only archive and RF comparison with `--indexed-gust`
 and `--candidate-log`. Use full Docker timestamped logs, including archive
@@ -37,7 +37,7 @@ raw/corrected magnitude metrics are separate from five-minute attribution.
 The minute-based rolling shadow is not treated as an exact archive value.
 No container control, database writes or automatic promotion is performed.
 
-## Extended reports
+## Extended reports ##
 
 Use `--indexed-csv /path/to/new-intervals.csv` for exact joined rows.
 The terminal includes mean/peak gusts and paired errors, relative MAE/RMSE

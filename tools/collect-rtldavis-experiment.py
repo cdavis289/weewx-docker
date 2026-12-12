@@ -194,8 +194,11 @@ def preserve_evidence(args, config, provenance, output):
             end,
             output / log_name,
             historical=getattr(args, f"{role}_log"),
-            **({"delivery_grace": 60} if role == "candidate"
-               and config.get("indexed_gust") else {}),
+            **(
+                {"delivery_grace": 60}
+                if role == "candidate" and config.get("indexed_gust")
+                else {}
+            ),
         )
         logs["path"] = log_name
         # Evaluate collection coverage over the same aligned window as the evaluator.

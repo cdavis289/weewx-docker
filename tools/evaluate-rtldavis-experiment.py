@@ -74,7 +74,8 @@ def run_experiment(config, root):
             wind_validation=True,
             indexed_log=(
                 input_path(root, candidate, "log")
-                if config.get("indexed_gust") else None
+                if config.get("indexed_gust")
+                else None
             ),
         )
         comparison["add_rf_report"](
