@@ -25,6 +25,8 @@ SAFE_FILES = {
     "tools/compare-rtldavis.py",
     "tools/evaluate-rtldavis-crossover.py",
     "tools/evaluate-rtldavis-experiment.py",
+    "tools/evaluate-rtldavis-gust-attribution.py",
+    "tools/test-rtldavis-gust-attribution.py",
     "tools/evaluate-rtldavis-package.py",
     "tools/migrate-rtldavis-wind-schema.py",
     "tools/rtldavis_experiment_archive.py",
