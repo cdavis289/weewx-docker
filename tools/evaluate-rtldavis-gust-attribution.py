@@ -6,6 +6,7 @@ Source: cdavis289/weewx-rtldavis-py, revision below.
 No live services or archive writes.
 """
 
+# Standard Python Libraries
 import argparse
 import csv
 from datetime import datetime, timezone
@@ -91,25 +92,39 @@ def calc_wind_speed_ec(raw_mph, raw_angle):
     if s0 == s1 and a0 == a1:
         return raw_mph + TABLE[s0][a0]
     if a0 == a1:
-        return raw_mph + TABLE[s0][a0] + (
-            (raw_mph - speeds[s0]) / float(speeds[s1] - speeds[s0])
-            * (TABLE[s1][a0] - TABLE[s0][a0])
+        return (
+            raw_mph
+            + TABLE[s0][a0]
+            + (
+                (raw_mph - speeds[s0])
+                / float(speeds[s1] - speeds[s0])
+                * (TABLE[s1][a0] - TABLE[s0][a0])
+            )
         )
     if s0 == s1:
-        return raw_mph + TABLE[s1][a0] + (
-            (angle - angles[a0]) / float(angles[a1] - angles[a0])
-            * (TABLE[s0][a1] - TABLE[s0][a0])
+        return (
+            raw_mph
+            + TABLE[s1][a0]
+            + (
+                (angle - angles[a0])
+                / float(angles[a1] - angles[a0])
+                * (TABLE[s0][a1] - TABLE[s0][a0])
+            )
         )
     dy0 = TABLE[s0][a0] + (
-        (raw_mph - speeds[s0]) / float(speeds[s1] - speeds[s0])
+        (raw_mph - speeds[s0])
+        / float(speeds[s1] - speeds[s0])
         * (TABLE[s1][a0] - TABLE[s0][a0])
     )
     dy1 = TABLE[s0][a1] + (
-        (raw_mph - speeds[s0]) / float(speeds[s1] - speeds[s0])
+        (raw_mph - speeds[s0])
+        / float(speeds[s1] - speeds[s0])
         * (TABLE[s1][a1] - TABLE[s0][a1])
     )
-    return raw_mph + dy0 + (
-        (angle - angles[a0]) / float(angles[a1] - angles[a0]) * (dy1 - dy0)
+    return (
+        raw_mph
+        + dy0
+        + ((angle - angles[a0]) / float(angles[a1] - angles[a0]) * (dy1 - dy0))
     )
 
 
@@ -142,8 +157,7 @@ def coverage(samples, start, end):
         "sample_count": len(times),
         "max_gap_seconds": max(gaps),
         "complete_proxy": (
-            len(times) >= math.ceil((end - start) / 3 * 0.95)
-            and max(gaps) <= 12
+            len(times) >= math.ceil((end - start) / 3 * 0.95) and max(gaps) <= 12
         ),
     }
 
@@ -341,7 +355,7 @@ def archive_ends(frames, archive, interval, offset):
     """Return archive boundaries including the final partial interval."""
     if archive:
         return sorted(archive)
-    first = (math.floor((frames[0]["timestamp"] - offset) / interval) + 1)
+    first = math.floor((frames[0]["timestamp"] - offset) / interval) + 1
     last = math.ceil((frames[-1]["timestamp"] - offset) / interval)
     return range(first * interval + offset, (last + 1) * interval + offset, interval)
 
@@ -402,12 +416,19 @@ def main():
     rr = reports(frames)
     archive = read_archive(args.archive_csv, args.interval)
     output = replay(
-        frames, rr, archive, args.interval, args.boundary_offset,
-        truncated, args.skip_simulations,
+        frames,
+        rr,
+        archive,
+        args.interval,
+        args.boundary_offset,
+        truncated,
+        args.skip_simulations,
     )
     print(f"Frames: {len(frames)}; Type 9 arrivals: {len(rr)}; truncated: {truncated}")
     print("Occurrence hypothesis: (report_time - (index+1)*60, report_time - index*60]")
-    print("Archive end UTC          samples  production   receiver  unrestricted    indexed")
+    print(
+        "Archive end UTC          samples  production   receiver  unrestricted    indexed"
+    )
     for row in output:
         date = datetime.fromtimestamp(row["end"], timezone.utc)
         print(
