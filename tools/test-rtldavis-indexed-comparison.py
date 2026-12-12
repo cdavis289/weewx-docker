@@ -103,6 +103,61 @@ class IndexedTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             write_interval_csv(path, result)
 
+    def test_type9_reconciliation(self):
+        """Reconcile a sentinel and a valid quantization-compatible uplift."""
+        row = shadow(600, 1.5625, 2)
+        raw = {
+            "timestamp_utc": 500.0,
+            "gust_raw_mph": 2,
+            "index": 0,
+            "payload": "97003f0291038b3b",
+            "shadow_input_present": True,
+            "decoded_gust_mph": 2.0,
+        }
+        sentinel = {
+            **raw,
+            "timestamp_utc": 550.0,
+            "gust_raw_mph": 0,
+            "payload": "97003f0091038b3b",
+            "shadow_input_present": False,
+            "decoded_gust_mph": None,
+        }
+        attr = {
+            "archive_end": 600,
+            "interval_seconds": 300,
+            "timestamp_utc": 500.0,
+            "gust_mph": 2.0,
+            "index": 0,
+            "occurrence_lower_utc": 440.0,
+            "occurrence_upper_utc": 500.0,
+            "classification": "eligible",
+        }
+        # Third-Party Libraries
+        from rtldavis_experiment_logs import relevant
+        from rtldavis_type9_analysis import analyze_type9
+
+        self.write(row)
+        with self.log.open("a", encoding="utf-8") as stream:
+            for marker, item in (
+                ("Wind Type 9 report ", raw),
+                ("Wind Type 9 report ", sentinel),
+                ("Wind indexed gust report ", attr),
+            ):
+                line = f"1970-01-01T00:10:15Z {marker}{item!r}"
+                self.assertTrue(relevant(line))
+                stream.write(line + "\n")
+        result = analyze_type9(self.log, 300, 600, 300, {600: row})
+        self.assertTrue(result["consistent"])
+        self.assertEqual(result["raw_reports"], 2)
+        self.assertEqual(result["zero_zero_sentinels"], 1)
+        self.assertEqual(result["matched_raw_reports"], 1)
+        self.assertTrue(result["uplifts"][0]["nearest_integer_compatible"])
+        with self.log.open("a", encoding="utf-8") as stream:
+            stream.write("Wind Type 9 report malformed\n")
+        result = analyze_type9(self.log, 300, 600, 300, {600: row})
+        self.assertFalse(result["consistent"])
+        self.assertEqual(result["quality"]["malformed"], 1)
+
     def test_missing_and_malformed(self):
         """Do not fill missing evidence with zeros."""
         self.write({"archive_end": 600})

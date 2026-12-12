@@ -27,6 +27,8 @@ def relevant(line):
             "RF diagnostics",
             "RF health",
             "Wind indexed gust shadow",
+            "Wind Type 9 report",
+            "Wind indexed gust report",
         )
     )
 

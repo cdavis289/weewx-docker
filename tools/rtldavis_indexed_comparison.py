@@ -214,7 +214,11 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
                 ("production_gust_mph", "candidate_gust_mph", "indexed_mph"),
             ),
         }
+    # Third-Party Libraries
+    from rtldavis_type9_analysis import analyze_type9
+
     return {
+        "type9": analyze_type9(path, start, end, step, shadows),
         "wind_strength_basis": "Qualified receiver maximum; lower inclusive, upper exclusive",
         "wind_strength": bands,
         "available": bool(shadows),
