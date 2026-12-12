@@ -395,6 +395,10 @@ def print_report(
     """Select a console presentation without changing exported data."""
     if output_format == "legacy":
         print_legacy_report(report)
+        if "indexed_gust" in report:
+            from rtldavis_terminal_report import indexed_report
+
+            indexed_report(report["indexed_gust"], False)
         return
     # Third-Party Libraries
     from rtldavis_terminal_report import print_table_report
@@ -501,11 +505,14 @@ def main():
     parser.add_argument("--baseline-log", type=Path)
     parser.add_argument("--candidate-log", type=Path)
     parser.add_argument("--indexed-gust", action="store_true")
+    parser.add_argument("--indexed-csv", type=Path)
     parser.add_argument("--indexed-min-rx", type=float, default=95.0)
     parser.add_argument("--baseline-data-dir", type=Path)
     parser.add_argument("--candidate-data-dir", type=Path)
     args = parser.parse_args()
     try:
+        if args.indexed_csv and not args.indexed_gust:
+            raise ValueError("--indexed-csv requires --indexed-gust")
         if args.indexed_gust and args.candidate_log is None:
             raise ValueError("--indexed-gust requires --candidate-log")
         if args.timezone:
@@ -552,10 +559,11 @@ def main():
             args.timezone,
             (args.baseline_label, args.candidate_label),
         )
-        if "indexed_gust" in report:
-            from rtldavis_indexed_comparison import print_summary
+        if args.indexed_csv:
+            # Third-Party Libraries
+            from rtldavis_indexed_comparison import write_interval_csv
 
-            print_summary(report["indexed_gust"])
+            write_interval_csv(args.indexed_csv, report["indexed_gust"])
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
                 json.dump(report, stream, indent=2, allow_nan=False)

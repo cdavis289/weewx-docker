@@ -1,12 +1,16 @@
 """Regression tests for natural-weather indexed gust comparison."""
 
 # Standard Python Libraries
+from contextlib import redirect_stdout
+import csv
+import io
 from pathlib import Path
 import tempfile
 import unittest
 
 # Third-Party Libraries
-from rtldavis_indexed_comparison import analyze, read_shadow
+from rtldavis_indexed_comparison import analyze, read_shadow, write_interval_csv
+from rtldavis_terminal_report import indexed_report
 
 
 def shadow(end=600, receiver=2.0, iss=None):
@@ -75,6 +79,24 @@ class IndexedTests(unittest.TestCase):
         metrics = result["agreement"]["qualified"]["versus_candidate_receiver"]
         self.assertEqual(metrics["algorithms"]["indexed_mph"]["mae"], 0)
         self.assertEqual(metrics["algorithms"]["production_gust_mph"]["rmse"], 1)
+        self.assertEqual(metrics["reduction_vs"]["production_gust_mph"]["mae"], 100)
+        self.assertEqual(result["wind_strength"]["0-10"]["summary"]["archives"], 1)
+        self.assertEqual(result["wind_strength"]["10-15"]["summary"]["archives"], 0)
+        empty = result["wind_strength"]["10-15"]["agreement"]["reduction_vs"]
+        self.assertIsNone(empty["production_gust_mph"]["mae"])
+        output = io.StringIO()
+        with redirect_stdout(output):
+            indexed_report(result, False)
+        self.assertIn("INDEXED GUST ATTRIBUTION", output.getvalue())
+        self.assertIn("100.00%", output.getvalue())
+        path = self.log.with_suffix(".csv")
+        write_interval_csv(path, result)
+        with path.open(encoding="utf-8") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["indexed_mph"], "2.0")
+        with self.assertRaises(FileExistsError):
+            write_interval_csv(path, result)
 
     def test_missing_and_malformed(self):
         """Do not fill missing evidence with zeros."""

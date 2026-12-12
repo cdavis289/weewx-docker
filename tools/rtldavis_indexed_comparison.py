@@ -2,11 +2,13 @@
 
 # Standard Python Libraries
 import ast
+import csv
 import math
 from pathlib import Path
+import statistics
 
 # Third-Party Libraries
-from rtldavis_wind_comparison import errors
+from rtldavis_wind_comparison import errors, TOLERANCE
 
 MARKER = "Wind indexed gust shadow "
 COUNTS = ("eligible", "historical", "ambiguous", "invalid")
@@ -118,15 +120,39 @@ def agreement(rows, reference, algorithms):
         row for row in rows
         if all(number(row.get(key)) for key in (reference, *algorithms))
     ]
-    return {
+    result = {
         "reference": reference,
         "count": len(paired),
         "peak_reference_mph": max((row[reference] for row in paired), default=None),
+        "reference_mean_mph": (
+            statistics.fmean(row[reference] for row in paired) if paired else None
+        ),
         "algorithms": {
-            key: errors([row[key] - row[reference] for row in paired])
+            key: {
+                **errors([row[key] - row[reference] for row in paired]),
+                "mean_mph": (
+                    statistics.fmean(row[key] for row in paired) if paired else None
+                ),
+                "peak_mph": max((row[key] for row in paired), default=None),
+            }
             for key in algorithms
         },
     }
+    selected = result["algorithms"]["indexed_mph"]
+    result["reduction_vs"] = {
+        key: {
+            metric: (
+                100 * (1 - selected[metric] / item[metric])
+                if item[metric] is not None and item[metric] > TOLERANCE
+                and selected[metric] is not None
+                else None
+            )
+            for metric in ("mae", "rmse")
+        }
+        for key, item in result["algorithms"].items()
+        if key != "indexed_mph"
+    }
+    return result
 
 
 def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0):
@@ -164,7 +190,24 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
                 ("receiver_mph", "candidate_gust_mph", "indexed_mph"),
             ),
         }
+    bands = {}
+    for low, high in ((0, 10), (10, 15), (15, 20), (20, 30), (30, None)):
+        label = f"{low}-{high}" if high is not None else f"{low}+"
+        group = [
+            row for row in qualified
+            if number(row["receiver_mph"]) and row["receiver_mph"] >= low
+            and (high is None or row["receiver_mph"] < high)
+        ]
+        bands[label] = {
+            "summary": summarize(group),
+            "agreement": agreement(
+                group, "receiver_mph",
+                ("production_gust_mph", "candidate_gust_mph", "indexed_mph"),
+            ),
+        }
     return {
+        "wind_strength_basis": "Qualified receiver maximum; lower inclusive, upper exclusive",
+        "wind_strength": bands,
         "available": bool(shadows),
         "min_rx_percent": min_rx,
         "expected_archives": int((end - start) / step),
@@ -185,18 +228,16 @@ def analyze(path, start, end, step, baseline, candidate, normalize, min_rx=95.0)
     }
 
 
-def print_summary(report):
-    """Print the indexed extension after the existing comparison report."""
-    print("\n=== INDEXED GUST SHADOW (mph) ===")
-    for key in (
-        "expected_archives", "matched_archive_records",
-        "missing_shadow_for_matched", "shadow_without_matched_archive",
-        "log_quality", "all_shadow", "qualified_matched",
-    ):
-        print(f"{key}: {report[key]}")
-    for cohort, comparisons in report["agreement"].items():
-        for name, comparison in comparisons.items():
-            print(f"{cohort} / {name}: n={comparison['count']}")
-            for algorithm, metrics in comparison["algorithms"].items():
-                print(f"  {algorithm}: {metrics}")
-    print(report["interpretation"])
+def write_interval_csv(path, report):
+    """Export exact joined rows without overwriting existing files."""
+    fields = (
+        "dateTime", "archive_end", "interval_seconds", *SPEEDS,
+        "production_gust_mph", "candidate_gust_mph",
+        "production_rx_percent", "candidate_rx_percent",
+        "samples", "max_gap_seconds", "coverage_proxy", "qualified",
+        "recovered", *COUNTS,
+    )
+    with Path(path).open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(report["rows"])
