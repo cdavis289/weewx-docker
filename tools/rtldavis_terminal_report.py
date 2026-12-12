@@ -418,6 +418,130 @@ def print_summary(report, color, labels):
         invalid = flags.get("invalid_timestamp") if count else None
         print(f"Candidate invalid timestamp flags: {cell(invalid)}")
 
+    if "indexed_gust" in report:
+        indexed = report["indexed_gust"]
+        summary = indexed["qualified_matched"]
+        agreement = indexed["agreement"]["qualified"]["versus_candidate_receiver"]
+        reduction_value = agreement["reduction_vs"]["production_gust_mph"]["mae"]
+        print(f"Indexed qualified archives: {cell(summary['archives'])}")
+        print(
+            f"Indexed historical reports: {cell(summary['report_counts']['historical'])}"
+        )
+        print(f"Indexed uplift archives: {cell(summary['uplift_archives'])}")
+        print(
+            f"Indexed MAE agreement reduction vs production: {percent(reduction_value)}"
+        )
+
+
+def indexed_report(report, color):
+    """Present indexed attribution and paired agreement in existing table style."""
+    heading("INDEXED GUST ATTRIBUTION", color)
+    all_rows = report["all_shadow"]
+    qualified = report["qualified_matched"]
+    rows = [
+        ("Expected archives", report["expected_archives"], None),
+        ("Available shadow archives", all_rows["archives"], qualified["archives"]),
+        ("Missing shadow for matched", report["missing_shadow_for_matched"], None),
+        (
+            "Shadow without matched archive",
+            report["shadow_without_matched_archive"],
+            None,
+        ),
+    ]
+    rows.extend(
+        (
+            name.title() + " reports",
+            all_rows["report_counts"][name],
+            qualified["report_counts"][name],
+        )
+        for name in ("eligible", "historical", "ambiguous", "invalid")
+    )
+    rows.extend(
+        (name.replace("_", " ").capitalize(), all_rows[name], qualified[name])
+        for name in (
+            "historical_only_archives",
+            "receiver_fallback_archives",
+            "uplift_archives",
+            "max_uplift_mph",
+        )
+    )
+    pair_table(rows, ("All shadow", "Qualified matched"))
+    table(
+        ("Log quality", "Count"),
+        [
+            (key.replace("_", " "), cell(value))
+            for key, value in report["log_quality"].items()
+        ],
+    )
+    names = {
+        "production_gust_mph": "Production archive",
+        "candidate_gust_mph": "Candidate archive",
+        "receiver_mph": "Candidate receiver",
+        "indexed_mph": "Indexed hybrid",
+    }
+    for cohort, comparisons in report["agreement"].items():
+        for comparison in comparisons.values():
+            reference = comparison["reference"]
+            heading(f"{cohort.upper()} — REFERENCE: {names[reference]}", color)
+            print(
+                f"Reference mean/peak (mph): {cell(comparison['reference_mean_mph'])}"
+                f" / {cell(comparison['peak_reference_mph'])}"
+            )
+            table(
+                ("Algorithm", "N", "Mean", "Peak", "MAE", "RMSE", "Bias", "Max abs"),
+                [
+                    (
+                        names[key],
+                        *(
+                            cell(metrics[field])
+                            for field in (
+                                "count",
+                                "mean_mph",
+                                "peak_mph",
+                                "mae",
+                                "rmse",
+                                "bias",
+                                "max_abs",
+                            )
+                        ),
+                    )
+                    for key, metrics in comparison["algorithms"].items()
+                ],
+            )
+            for key, reductions in comparison["reduction_vs"].items():
+                print(
+                    f"Indexed vs {names[key]}: MAE reduction {percent(reductions['mae'])}"
+                    f"; RMSE reduction {percent(reductions['rmse'])}"
+                )
+    heading("QUALIFIED GUST AGREEMENT BY WIND STRENGTH", color)
+    print(report["wind_strength_basis"])
+    table(
+        (
+            "Band (mph)",
+            "N",
+            "Peak",
+            "Prod MAE",
+            "Indexed MAE",
+            "Indexed RMSE",
+            "MAE reduction",
+        ),
+        [
+            (
+                label,
+                cell(item["agreement"]["count"]),
+                cell(item["agreement"]["peak_reference_mph"]),
+                cell(item["agreement"]["algorithms"]["production_gust_mph"]["mae"]),
+                cell(item["agreement"]["algorithms"]["indexed_mph"]["mae"]),
+                cell(item["agreement"]["algorithms"]["indexed_mph"]["rmse"]),
+                percent(
+                    item["agreement"]["reduction_vs"]["production_gust_mph"]["mae"]
+                ),
+            )
+            for label, item in report["wind_strength"].items()
+        ],
+    )
+    print(report["interpretation"])
+
 
 def print_table_report(
     report,
@@ -508,7 +632,11 @@ def print_table_report(
         rf_report(report["rf_diagnostics"], color, labels)
     if "wind_validation" in report:
         wind_report(report["wind_validation"], color, labels)
+    if "indexed_gust" in report:
+        indexed_report(report["indexed_gust"], color)
     if detailed:
         for key, value in report.items():
+            if key == "indexed_gust":
+                continue  # Per-archive details are available in JSON and CSV.
             heading(f"DETAIL: {key.upper().replace('_', ' ')}", color)
             table(("Field", "Value"), flatten(value))

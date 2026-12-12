@@ -58,7 +58,21 @@ def load_report(directory):
         or sha256_file(root / "manifest.json") != digest
     ):
         raise ValueError("Report changed while reading")
+    indexed = evaluation.get("comparison", {}).get("indexed_gust")
+    indexed_metrics = None
+    if indexed is not None:
+        indexed_metrics = {
+            "qualified_archives": indexed["qualified_matched"]["archives"],
+            "historical_reports": indexed["qualified_matched"]["report_counts"][
+                "historical"
+            ],
+            "uplift_archives": indexed["qualified_matched"]["uplift_archives"],
+            "missing_shadow": indexed["missing_shadow_for_matched"],
+            "agreement": indexed["agreement"]["qualified"],
+        }
     return {
+        "indexed_enabled": config.get("indexed_gust", False),
+        "indexed_metrics": indexed_metrics,
         "experiment_id": config["experiment_id"],
         "phase": phase,
         "policy": policy,
@@ -84,6 +98,7 @@ def compare_progress(directories):
         if (
             item["experiment_id"] != first["experiment_id"]
             or item["policy"] != first["policy"]
+            or item["indexed_enabled"] != first["indexed_enabled"]
             or timestamp(phase["start"]) != timestamp(first["phase"]["start"])
             or phase["interval_minutes"] != first["phase"]["interval_minutes"]
         ):
@@ -133,6 +148,22 @@ def main():
                 value = check["value"]
                 observed = "n/a" if value is None else f"{value:.6g}"
                 print(f"  {name}: {observed} [{check['status']}]")
+            indexed = item["indexed_metrics"]
+            if indexed is not None:
+                for key in (
+                    "qualified_archives",
+                    "historical_reports",
+                    "uplift_archives",
+                    "missing_shadow",
+                ):
+                    print(f"  indexed {key}: {indexed[key]}")
+                for name, comparison in indexed["agreement"].items():
+                    metrics = comparison["algorithms"]["indexed_mph"]
+                    print(f"  indexed {name}: n={metrics['count']}")
+                    for key in ("mae", "rmse", "bias"):
+                        value = metrics[key]
+                        display = "n/a" if value is None else f"{value:.4f}"
+                        print(f"    {key}: {display}")
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
         print(f"Progress comparison failed: {exc}", file=sys.stderr)
         return 1

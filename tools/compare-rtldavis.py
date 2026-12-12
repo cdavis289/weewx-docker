@@ -218,6 +218,8 @@ def compare(
     min_history_span=590,
     max_iss_age=120,
     min_iss_samples=180,
+    indexed_log=None,
+    indexed_min_rx=95.0,
 ):
     """Compare complete archive intervals inside the requested time window."""
     if Path(baseline_path).samefile(candidate_path):
@@ -300,6 +302,20 @@ def compare(
                 ("candidate", candidate_fields, candidate),
             )
         }
+    if indexed_log is not None:
+        # Third-Party Libraries
+        from rtldavis_indexed_comparison import analyze as analyze_indexed
+
+        report["indexed_gust"] = analyze_indexed(
+            indexed_log,
+            aligned_start,
+            aligned_end,
+            step,
+            baseline,
+            candidate,
+            normalize,
+            indexed_min_rx,
+        )
     return report
 
 
@@ -385,6 +401,11 @@ def print_report(
     """Select a console presentation without changing exported data."""
     if output_format == "legacy":
         print_legacy_report(report)
+        if "indexed_gust" in report:
+            # Third-Party Libraries
+            from rtldavis_terminal_report import indexed_report
+
+            indexed_report(report["indexed_gust"], False)
         return
     # Third-Party Libraries
     from rtldavis_terminal_report import print_table_report
@@ -490,10 +511,17 @@ def main():
     parser.add_argument("--min-iss-samples", type=int, default=180)
     parser.add_argument("--baseline-log", type=Path)
     parser.add_argument("--candidate-log", type=Path)
+    parser.add_argument("--indexed-gust", action="store_true")
+    parser.add_argument("--indexed-csv", type=Path)
+    parser.add_argument("--indexed-min-rx", type=float, default=95.0)
     parser.add_argument("--baseline-data-dir", type=Path)
     parser.add_argument("--candidate-data-dir", type=Path)
     args = parser.parse_args()
     try:
+        if args.indexed_csv and not args.indexed_gust:
+            raise ValueError("--indexed-csv requires --indexed-gust")
+        if args.indexed_gust and args.candidate_log is None:
+            raise ValueError("--indexed-gust requires --candidate-log")
         if args.timezone:
             ZoneInfo(args.timezone)
         end = args.end
@@ -514,6 +542,8 @@ def main():
             min_history_span=args.min_history_span,
             max_iss_age=args.max_iss_age,
             min_iss_samples=args.min_iss_samples,
+            indexed_log=args.candidate_log if args.indexed_gust else None,
+            indexed_min_rx=args.indexed_min_rx,
         )
         if any(
             (
@@ -536,6 +566,11 @@ def main():
             args.timezone,
             (args.baseline_label, args.candidate_label),
         )
+        if args.indexed_csv:
+            # Third-Party Libraries
+            from rtldavis_indexed_comparison import write_interval_csv
+
+            write_interval_csv(args.indexed_csv, report["indexed_gust"])
         if args.json:
             with args.json.open("x", encoding="utf-8") as stream:
                 json.dump(report, stream, indent=2, allow_nan=False)

@@ -309,4 +309,44 @@ def evaluate(report, policy):
         "rf": rf_checks(report, policy),
         "wind": wind_checks(report, policy),
     }
+    if "indexed_gust" in report:
+        indexed = report["indexed_gust"]
+        qualified = indexed["qualified_matched"]
+        quality = indexed["log_quality"]
+        matched = indexed["matched_archive_records"]
+        coverage = percentage(
+            matched - indexed["missing_shadow_for_matched"],
+            indexed["expected_archives"],
+        )
+        enough = matched >= policy["min_matched_intervals"]
+        sections["indexed_gust"] = section(
+            [
+                check(
+                    "indexed_qualified_archives",
+                    qualified["archives"],
+                    policy["min_matched_intervals"],
+                    evidence=True,
+                ),
+                check(
+                    "indexed_shadow_coverage_percent",
+                    coverage,
+                    policy["min_archive_coverage_percent"],
+                    sufficient=enough,
+                ),
+                check(
+                    "indexed_log_malformed",
+                    quality["malformed"],
+                    0,
+                    minimum=False,
+                    sufficient=enough,
+                ),
+                check(
+                    "indexed_log_conflicts",
+                    quality["conflicting_archives"],
+                    0,
+                    minimum=False,
+                    sufficient=enough,
+                ),
+            ]
+        )
     return {"status": verdict(sections.values()), "sections": sections}
