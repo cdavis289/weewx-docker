@@ -125,11 +125,7 @@ def occurrence_groups(raw, attrs):
     for (_, stamp), row in attrs.items():
         by_stamp[stamp].append(row)
     for group in groups:
-        reports = [
-            row
-            for stamp in group["timestamps"]
-            for row in by_stamp[stamp]
-        ]
+        reports = [row for stamp in group["timestamps"] for row in by_stamp[stamp]]
         group["report_count"] = len(group["timestamps"])
         group["archive_ends"] = sorted({row["archive_end"] for row in reports})
         group["eligible_archive_ends"] = sorted(
@@ -158,9 +154,7 @@ def precision_comparison(rows):
         indexed = row["indexed_mph"]
         iss = row["eligible_iss_mph"]
         compatible = (
-            indexed > receiver
-            and iss is not None
-            and math.floor(receiver + 0.5) == iss
+            indexed > receiver and iss is not None and math.floor(receiver + 0.5) == iss
         )
         paired.append(
             {
@@ -175,9 +169,7 @@ def precision_comparison(rows):
     comparisons = {}
     for reference in ("receiver_mph", "production_gust_mph"):
         comparisons[reference] = {
-            algorithm: errors(
-                [row[algorithm] - row[reference] for row in paired]
-            )
+            algorithm: errors([row[algorithm] - row[reference] for row in paired])
             for algorithm in ("indexed_mph", "precision_mph")
         }
     return {

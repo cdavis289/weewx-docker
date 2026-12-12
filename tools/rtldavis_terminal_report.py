@@ -458,9 +458,13 @@ def type9_report(report, color):
                 )
             ],
         )
-        print(f"Equal-magnitude index resets: {len(detail['equal_magnitude_index_resets'])}")
+        print(
+            f"Equal-magnitude index resets: {len(detail['equal_magnitude_index_resets'])}"
+        )
         if not detail.get("grouping_available"):
-            print("Occurrence grouping unavailable: incomplete or inconsistent evidence.")
+            print(
+                "Occurrence grouping unavailable: incomplete or inconsistent evidence."
+            )
         for key, value in detail["quality"].items():
             if value:
                 print(f"Quality issue: {key} = {value}")
