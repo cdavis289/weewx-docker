@@ -1,4 +1,4 @@
-# Triggered wind sample capture analysis
+# Triggered wind sample capture analysis #
 
 Candidate 9 diagnostic driver PR #19 emits schema v2 JSON captures for
 coverage-qualified indexed uplifts incompatible with half-up rounding.

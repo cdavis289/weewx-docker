@@ -60,9 +60,7 @@ def analyze_capture(capture):
     for row in frames:
         if not number(row["timestamp_utc"]):
             raise ValueError("Invalid frame timestamp")
-        if row["sample_disposition"] == "accepted" and not number(
-            row["wind_speed_mph"]
-        ):
+        if row["sample_disposition"] == "accepted" and not number(row["wind_speed_mph"]):
             raise ValueError("Invalid accepted wind sample")
     for row in slots:
         if row["outcome"] not in (
@@ -86,9 +84,7 @@ def analyze_capture(capture):
         "rf_evictions_at_completion": capture["rf_slot_evictions_at_completion"],
     }
     archive = [row for row in frames if start < row["timestamp_utc"] <= end]
-    samples = [
-        row for row in archive if row["sample_disposition"] == "accepted"
-    ]
+    samples = [row for row in archive if row["sample_disposition"] == "accepted"]
     samples.sort(key=lambda row: row["timestamp_utc"])
     peak = max((row["wind_speed_mph"] for row in samples), default=None)
     stamps = [start] + [row["timestamp_utc"] for row in samples] + [end]
@@ -110,7 +106,10 @@ def analyze_capture(capture):
     rf = []
     unmatched = []
     for row in slots:
-        if row["transmitter"] != transmitter and row["outcome"] != "synchronization_reset":
+        if (
+            row["transmitter"] != transmitter
+            and row["outcome"] != "synchronization_reset"
+        ):
             continue
         matches = by_key[(row["transmitter"], row["monotonic"])]
         basis = (
@@ -167,11 +166,13 @@ def analyze_capture(capture):
                     lower < sample["timestamp_utc"] <= upper for sample in samples
                 ),
                 "overlapping_sample_gaps": [
-                    gap for gap in gaps
+                    gap
+                    for gap in gaps
                     if gap["lower_utc"] < upper and gap["upper_utc"] > lower
                 ],
                 "missed_slots": [
-                    event for event in rf
+                    event
+                    for event in rf
                     if event["outcome"] == "missed"
                     and lower < event["estimated_utc"] <= upper
                 ],
@@ -219,11 +220,15 @@ def analyze_capture(capture):
         "reconstructed_receiver_mph": peak,
         "eligible_iss_mph": iss,
         "indexed_mph": target["indexed_mph"],
-        "precision_mph": receiver if rounding_compatible(receiver, iss) else max(receiver, iss),
+        "precision_mph": (
+            receiver if rounding_compatible(receiver, iss) else max(receiver, iss)
+        ),
         "quantization_hypotheses": quantization(receiver, iss),
         "archive_frame_count": len(archive),
         "sample_count": len(samples),
-        "sample_dispositions": dict(Counter(row["sample_disposition"] for row in archive)),
+        "sample_dispositions": dict(
+            Counter(row["sample_disposition"] for row in archive)
+        ),
         "max_gap_seconds": max_gap,
         "sample_gaps": gaps,
         "rf_outcomes": dict(Counter(row["outcome"] for row in rf)),

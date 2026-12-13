@@ -100,9 +100,7 @@ class CaptureTests(unittest.TestCase):
         data["rf_slots"][2]["expected_visit_monotonic"] = 211
         data["rf_slots"][2]["monotonic"] = 211.2
         result = analyze_capture(data)
-        self.assertEqual(
-            len(result["occurrence_windows"][0]["missed_slots"]), 1
-        )
+        self.assertEqual(len(result["occurrence_windows"][0]["missed_slots"]), 1)
 
     def test_incomplete_evidence(self):
         """Flag incomplete history without changing the reconstructed maximum."""
