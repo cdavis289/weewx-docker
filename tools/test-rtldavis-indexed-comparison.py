@@ -221,6 +221,61 @@ class IndexedTests(unittest.TestCase):
             [r["precision_mph"] for r in result["rows"]], [1.5625, 1.8125, 76]
         )
 
+    def test_rounding_float_noise(self):
+        """Replay converted six-mph ISS reports through both diagnostic paths."""
+        # Third-Party Libraries
+        from rtldavis_type9_analysis import (
+            analyze_type9,
+            precision_comparison,
+            rounding_compatible,
+        )
+
+        iss = 6.000000000000001
+        row = shadow(600, 5.875, iss)
+        raw = {
+            "timestamp_utc": 500.0,
+            "gust_raw_mph": 6,
+            "index": 0,
+            "payload": "97003f0691038b3b",
+            "shadow_input_present": True,
+            "decoded_gust_mph": iss,
+        }
+        attr = {
+            "archive_end": 600,
+            "interval_seconds": 300,
+            "timestamp_utc": 500.0,
+            "gust_mph": iss,
+            "index": 0,
+            "occurrence_lower_utc": 440.0,
+            "occurrence_upper_utc": 500.0,
+            "classification": "eligible",
+        }
+        self.write(row)
+        with self.log.open("a", encoding="utf-8") as stream:
+            stream.write(f"Wind Type 9 report {raw!r}\n")
+            stream.write(f"Wind indexed gust report {attr!r}\n")
+        result = analyze_type9(self.log, 300, 600, 300, {600: row})
+        self.assertTrue(result["consistent"])
+        self.assertTrue(result["uplifts"][0]["nearest_integer_compatible"])
+        comparison = precision_comparison(
+            [{**row, "qualified": True, "production_gust_mph": iss}]
+        )
+        self.assertEqual(comparison["changed_archives"], 1)
+        self.assertEqual(comparison["retained_uplifts"], 0)
+        self.assertEqual(comparison["rows"][0]["precision_mph"], 5.875)
+        self.assertEqual(comparison["rows"][0]["indexed_mph"], iss)
+        for receiver, gust, expected in (
+            (5.875, 5.999999999999999, True),
+            (5.5, 6.0, True),
+            (5.499999, 6.0, False),
+            (5.875, 6.000001, False),
+            (58.625, 76.0, False),
+            (5.875, None, False),
+            (5.875, float("nan"), False),
+        ):
+            with self.subTest(receiver=receiver, gust=gust):
+                self.assertEqual(rounding_compatible(receiver, gust), expected)
+
     def test_missing_and_malformed(self):
         """Do not fill missing evidence with zeros."""
         self.write({"archive_end": 600})

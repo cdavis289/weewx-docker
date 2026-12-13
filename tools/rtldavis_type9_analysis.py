@@ -16,6 +16,15 @@ def number(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
+def rounding_compatible(receiver, iss):
+    """Allow only numerical noise in the hypothesized whole-mph ISS value."""
+    return (
+        number(receiver)
+        and number(iss)
+        and math.isclose(math.floor(receiver + 0.5), iss, rel_tol=0.0, abs_tol=1e-9)
+    )
+
+
 def read_records(path, start, end, step):
     """Read embedded timestamps rather than Docker delivery timestamps."""
     raw = {}
@@ -153,9 +162,7 @@ def precision_comparison(rows):
         receiver = row["receiver_mph"]
         indexed = row["indexed_mph"]
         iss = row["eligible_iss_mph"]
-        compatible = (
-            indexed > receiver and iss is not None and math.floor(receiver + 0.5) == iss
-        )
+        compatible = indexed > receiver and rounding_compatible(receiver, iss)
         paired.append(
             {
                 "archive_end": row["archive_end"],
@@ -239,7 +246,7 @@ def analyze_type9(path, start, end, step, shadows):
                     "receiver_mph": receiver,
                     "eligible_iss_mph": iss,
                     "uplift_mph": iss - receiver,
-                    "nearest_integer_compatible": math.floor(receiver + 0.5) == iss,
+                    "nearest_integer_compatible": rounding_compatible(receiver, iss),
                     "reports": rows,
                 }
             )
